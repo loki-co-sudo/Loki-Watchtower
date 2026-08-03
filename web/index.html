@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <title>Loki Watchtower</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">Loki</span>
+      <span class="brand-sub">Watchtower</span>
+    </div>
+    <div id="status-pill" class="status-pill status-pill--unknown">未実装(T1-2/T1-3を参照)</div>
+  </header>
+
+  <main>
+    <section class="panel" id="events-panel">
+      <h2>イベント一覧(ai-edr / Loki Protection 横断)</h2>
+      <p class="hint">
+        このビューアは読み取り専用です。ここから隔離の復元・プロセスの承認等の操作はできません
+        (それぞれの本体GUIを使ってください)。バックエンドAPI(<code>GET /events</code>)は
+        まだ実装されていません。<code>docs/ROADMAP.md</code> の Phase 1 T1-2/T1-3 を参照してください。
+      </p>
+      <ul id="event-list" class="event-list"></ul>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

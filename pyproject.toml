@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "loki-watchtower"
+version = "0.1.0"
+description = "Loki Hearing (ai-edr) と Loki Protection のログを横断して時系列表示する、読み取り専用のビューア"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+]
+
+[project.scripts]
+loki-watchtower = "loki_watchtower.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["loki_watchtower*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
