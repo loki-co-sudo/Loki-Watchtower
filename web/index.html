@@ -22,7 +22,34 @@
       <p class="hint">
         このビューアは読み取り専用です。ここから隔離の復元・プロセスの承認等の操作はできません
         (それぞれの本体GUIを使ってください)。3秒ごとに自動更新されます。
+        <span class="legend-correlated">■</span> は近接イベント(異なるツールの記録が10秒以内)の目印です
+        (厳密な因果関係の断定ではありません)。
       </p>
+
+      <form id="filter-bar" class="filter-bar" autocomplete="off">
+        <label>
+          ソース
+          <select id="filter-source">
+            <option value="">すべて</option>
+            <option value="ai-edr">ai-edr</option>
+            <option value="loki-protection">loki-protection</option>
+          </select>
+        </label>
+        <label>
+          重要度
+          <select id="filter-severity">
+            <option value="">すべて</option>
+            <option value="critical">critical</option>
+            <option value="warning">warning</option>
+            <option value="info">info</option>
+          </select>
+        </label>
+        <label class="filter-search">
+          検索
+          <input id="filter-q" type="search" placeholder="イベント種別・詳細を検索" />
+        </label>
+      </form>
+
       <ul id="event-list" class="event-list"></ul>
     </section>
   </main>

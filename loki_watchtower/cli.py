@@ -1,7 +1,6 @@
 """Loki Watchtower CLI エントリポイント。
 
-`serve`サブコマンドはdocs/ROADMAP.md T1-2(API)まで実装済み。
-Web UI配信(T1-3)は未実装。
+`serve`サブコマンドはdocs/ROADMAP.md Phase 1〜3(T1-2/T1-3/T3-1)まで実装済み。
 """
 from __future__ import annotations
 
@@ -33,9 +32,14 @@ def main(argv: list[str] | None = None) -> int:
         import uvicorn
 
         from .api import build_app
+        from .auth import generate_and_write_token
 
         config = Config(host=args.host, port=args.port)
-        app = build_app(config)
+        token = generate_and_write_token()
+        app = build_app(config, token)
+        url = f"http://{config.host}:{config.port}/?token={token}"
+        print(f"Loki Watchtower: 以下のURLをブラウザで開いてください(トークン付き)。", file=sys.stderr)
+        print(f"  {url}", file=sys.stderr)
         uvicorn.run(app, host=config.host, port=config.port)
         return 0
 

@@ -1,40 +1,76 @@
-"""FastAPIアプリ本体。docs/ROADMAP.md Phase 1 T1-2/T1-3。
+"""FastAPIアプリ本体。docs/ROADMAP.md Phase 1 T1-2/T1-3、Phase 2 T2-1/T2-2、Phase 3 T3-1。
 
-ai-edrの`agent_controller/control_api.py`と同じ設計方針(ループバックbind)を踏襲する。
-Bearerトークン認証はT3-1で追加する(現時点では未認証)。
-
-読み取り専用(Phase 0の前提)。POST/PUT/DELETEエンドポイントは一切持たせない。
+ai-edrの`agent_controller/control_api.py`と同じ設計方針(ループバックbind + Bearerトークン認証)を
+踏襲する。読み取り専用(Phase 0の前提)。POST/PUT/DELETEエンドポイントは一切持たせない。
 """
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
-from fastapi import FastAPI, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.staticfiles import StaticFiles
 
 from .config import Config
-from .sources import Event, merge_events, read_events
+from .sources import (
+    filter_events,
+    group_by_time_window,
+    is_cross_source_group,
+    merge_events,
+    read_events,
+)
 
 # リポジトリ直下の web/ (このファイルの2階層上)。ai-edrのgui/distと違いTauri化しない
 # 方針(README「技術スタック」参照)のため、FastAPI自身がここを静的配信する。
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
+# 異ソースイベントを相関候補として見せる時間窓(秒)。docs/ROADMAP.md Phase 2 T2-2。
+CORRELATION_WINDOW_SECONDS = 10.0
 
-def build_app(config: Config) -> FastAPI:
+
+def build_app(config: Config, token: str) -> FastAPI:
+    def require_auth(authorization: str | None = Header(default=None)) -> None:
+        if authorization != f"Bearer {token}":
+            raise HTTPException(status_code=401, detail="unauthorized")
+
     app = FastAPI(title="Loki Watchtower")
 
-    @app.get("/events")
-    def get_events(limit: int = Query(default=200, gt=0)) -> list[Event]:
-        """両ソースをマージし、直近`limit`件をts降順(新しい順)で返す。"""
+    @app.get("/events", dependencies=[Depends(require_auth)])
+    def get_events(
+        limit: int = Query(default=200, gt=0),
+        source: Literal["ai-edr", "loki-protection"] | None = None,
+        severity: str | None = None,
+        since: str | None = None,
+        q: str | None = None,
+    ) -> list[dict]:
+        """両ソースをマージし、フィルタを適用した上で直近`limit`件をts降順(新しい順)で返す。
+        各イベントには、直近の異ソースイベントと時間的に近い(既定10秒以内)場合に
+        `correlated: true`が付与される(厳密な因果関係の断定ではなく、目視で追いやすくする
+        ための目印。docs/ROADMAP.md Phase 2 T2-2)。
+        """
         ai_edr_events = read_events(config.ai_edr_log_path, "ai-edr")
         loki_events = read_events(config.loki_protection_log_path, "loki-protection")
         merged = merge_events(ai_edr_events, loki_events)  # ts昇順
-        recent = merged[-limit:]
+
+        correlated_ids = {
+            id(event)
+            for group in group_by_time_window(merged, CORRELATION_WINDOW_SECONDS)
+            if is_cross_source_group(group)
+            for event in group
+        }
+
+        try:
+            filtered = filter_events(merged, source=source, severity=severity, since=since, q=q)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=f"invalid 'since': {e}") from e
+
+        recent = filtered[-limit:]
         recent.reverse()  # ts降順(新しいものが先頭)
-        return recent
+        return [{**event, "correlated": id(event) in correlated_ids} for event in recent]
 
     # /eventsより後にmountすること(StaticFilesは"/"配下を丸ごと引き受けるcatch-allのため、
-    # 先に定義しておかないと/eventsまで静的ファイル探索に奪われてしまう)。
+    # 先に定義しておかないと/eventsまで静的ファイル探索に奪われてしまう)。web/自体は
+    # 非公開データを含まないため認証不要(T3-1のトークンは/eventsのみを保護する)。
     if WEB_DIR.is_dir():
         app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
 

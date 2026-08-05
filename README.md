@@ -1,9 +1,11 @@
 # Loki Watchtower
 
-> **現在の状態: Phase 1(MVP)実装済み。** ログの読み込み・正規化(`sources.py`、T1-1)、
-> 一覧表示API(`api.py`の`GET /events`、T1-2)、ブラウザで見るためのWeb UI配信
-> (`web/`をFastAPIから配信、T1-3)まで実装・確認済み。`docs/ROADMAP.md` の
-> Phase 2 T2-1(フィルタ・検索)から着手してください。
+> **現在の状態: Phase 1〜3(T3-1まで)実装済み。** ログの読み込み・正規化(T1-1)、
+> 一覧表示API(T1-2)、Web UI配信(T1-3)、フィルタ・検索(T2-1)、近接イベントの
+> 相関表示(T2-2)、Bearerトークン認証(T3-1)まで実装・確認済み。`docs/ROADMAP.md` の
+> Phase 4 T4-2(ai-edrの承認待ち/隔離状態の表示)から着手してください
+> (T3-3はオンデマンド起動の方針により見送り、T4-1はLoki Protection側の
+> `event_export`フォーマット未確定によりブロック中。詳細はROADMAP参照)。
 
 ## これは何のためのツールか(パソコン操作に詳しくない方向けの説明)
 
@@ -22,7 +24,11 @@ Loki Watchtowerは、この2つのログを読み込んで**時系列順に1つ�
   - ai-edrの監査ログ(`ai_edr_audit.log.jsonl`)とLoki Protectionのログ
     (`loki-protection.log`)を読み込み、共通の形式に変換します。
   - 2つを時系列でマージして一覧表示します(`loki-watchtower serve`を起動し、
-    ブラウザで`http://127.0.0.1:8767/`を開くだけの簡単な画面。3秒ごとに自動更新)。
+    表示されたトークン付きURLをブラウザで開くだけの簡単な画面。3秒ごとに自動更新)。
+  - ソース・重要度での絞り込みや、イベント種別・詳細のキーワード検索ができます。
+  - 異なるツールのイベントが10秒以内など近接して発生している場合、目印(色付きの
+    左ボーダー)で「近くで何か起きていたかもしれない」ことに気づけるようにします
+    (厳密な因果関係の断定はしません)。
   - 「何が最初のきっかけだったか」をさかのぼって追いやすくなります。
   - どちらかのログファイルが存在しない、または読み取り権限が無い場合(例:
     Loki Protectionのログはroot書き込みのため一般ユーザーで読めないことがある)は、
@@ -48,14 +54,19 @@ Loki Protectionには元々この用途のために`event_export`という連携
 ## 技術スタック(方針)
 
 - **バックエンド**: Python + FastAPI(ai-edrの`agent_controller/control_api.py`と同じ構成。
-  ループバックのみbind。Bearerトークン認証はPhase 3 T3-1で追加予定)
+  ループバックbind + Bearerトークン認証)
+- **認証**: `serve`起動のたびにランダムなトークンを生成し、`~/.local/state/loki-watchtower/
+  control_token`(所有者のみ読み書き可)に書き出す。`GET /events`はこのトークンを要求する。
+  ai-edrのGUI(Tauri)と違いWatchtowerのフロントエンドは素のブラウザJSでローカルファイルを
+  直接読めないため、`serve`起動時にコンソールへ表示される`?token=...`付きURLをブラウザで
+  開いてもらう方式(Jupyter Notebookの起動時トークンURLと同じ考え方)。開いた直後にJS側で
+  URLからトークンを取り除き`sessionStorage`に保持する。`web/`配下の静的ファイル自体
+  (index.html/app.js/style.css)は非公開データを含まないため認証不要。
 - **フロントエンド**: ビルド無しの素のHTML/JS/CSS(`web/`。ai-edrの`gui/dist`と同じ方針だが、
-  Tauriではなくバックエンド自身が`StaticFiles`で配信する。`loki-watchtower serve`を
-  起動してブラウザで`http://127.0.0.1:8767/`を開くだけで見られる。Tauriのような
-  デスクトップアプリ化は現時点では不要という判断 — 常時使うツールではなく、
-  必要なときにブラウザで開く想定のため)
-- **常駐方式**: 現時点ではオンデマンド起動を想定(`loki-watchtower serve`で都度起動)。
-  常時稼働が必要になった場合はPhase 3でsystemdユーザーサービス化を検討する。
+  Tauriではなくバックエンド自身が`StaticFiles`で配信する。Tauriのようなデスクトップアプリ化は
+  現時点では不要という判断 — 常時使うツールではなく、必要なときにブラウザで開く想定のため)
+- **常駐方式**: オンデマンド起動(`loki-watchtower serve`で都度起動)。常時起動する必要性は
+  薄いと判断し、systemdユーザーサービス化(ROADMAP T3-3)は見送っている。
 
 ## セットアップ(現状でできること)
 
@@ -65,16 +76,25 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[test]"        # APIテスト(TestClient)に必要なhttpx/pytestも入れる場合
 python3 -m pytest tests/ -v     # sources.py / api.py の動作を確認できる
 
-loki-watchtower serve            # http://127.0.0.1:8767 でAPI+Web UIを起動
-# ブラウザで http://127.0.0.1:8767/ を開くと一覧が見られる
-curl http://127.0.0.1:8767/events?limit=50   # APIのみ叩く場合(直近50件をts降順で取得)
+loki-watchtower serve
+# => Loki Watchtower: 以下のURLをブラウザで開いてください(トークン付き)。
+#      http://127.0.0.1:8767/?token=...
+# 表示されたURLをそのままブラウザで開くと一覧が見られる。
+
+# APIだけを叩く場合はトークンをAuthorizationヘッダーに付ける
+TOKEN=$(cat ~/.local/state/loki-watchtower/control_token)
+curl -H "Authorization: Bearer $TOKEN" \
+  "http://127.0.0.1:8767/events?limit=50&source=ai-edr&q=snapshot"
 ```
 
-`GET /events`は認証無し・ループバックbindのみ(T3-1で認証を追加予定)。
+`GET /events`は`limit`(既定200)、`source`(`ai-edr`/`loki-protection`)、`severity`、
+`since`(ISO8601)、`q`(キーワード)のクエリパラメータで絞り込める。ループバックbind +
+Bearerトークン認証(上記参照)。
 
 ## 開発を始める人へ
 
-1. `docs/ROADMAP.md` を読み、Phase 2 T2-1(フィルタ・検索)から着手する。
+1. `docs/ROADMAP.md` を読み、Phase 4 T4-2(ai-edrの承認待ち/隔離状態の表示)から着手する
+   (T3-3は見送り、T4-1はブロック中。詳細はROADMAP参照)。
 2. 開発ルールは `CLAUDE.md` に従う(ループ開発・README更新必須・完了後は自動commit/push)。
 3. 実装中の判断や引き継ぎ事項は `docs/HANDOFF.md` に随時追記する。
 4. ai-edr(`~/projects/Loki-Hearing/ai-edr/agent_controller/control_api.py`と

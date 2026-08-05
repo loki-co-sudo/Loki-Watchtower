@@ -3,6 +3,9 @@ import unittest
 from pathlib import Path
 
 from loki_watchtower.sources import (
+    filter_events,
+    group_by_time_window,
+    is_cross_source_group,
     merge_events,
     parse_ai_edr_line,
     parse_loki_protection_line,
@@ -104,6 +107,85 @@ class MergeEventsTest(unittest.TestCase):
         ]
         merged = merge_events(ai_edr_events, loki_events)
         self.assertEqual([e["event_type"] for e in merged], ["before", "after"])
+
+
+class FilterEventsTest(unittest.TestCase):
+    def setUp(self):
+        self.ai_edr_a = parse_ai_edr_line(
+            '{"ts": "2026-08-03T16:00:00+00:00", "event": "snapshot_taken", "process_count": 5}'
+        )
+        self.ai_edr_b = parse_ai_edr_line(
+            '{"ts": "2026-08-03T16:05:00+00:00", "event": "action_executed", "action": "quarantine"}'
+        )
+        self.loki_critical = parse_loki_protection_line(
+            '{"timestamp": "2026-08-03T16:02:00+00:00", "event_type": "block", '
+            '"severity": "critical", "details": {"ip": "1.2.3.4"}}'
+        )
+        self.loki_info = parse_loki_protection_line(
+            '{"timestamp": "2026-08-03T16:10:00+00:00", "event_type": "test_notify", '
+            '"severity": "info", "details": {}}'
+        )
+        self.events = [self.ai_edr_a, self.ai_edr_b, self.loki_critical, self.loki_info]
+
+    def test_filter_by_source(self):
+        result = filter_events(self.events, source="loki-protection")
+        self.assertEqual(result, [self.loki_critical, self.loki_info])
+
+    def test_filter_by_severity(self):
+        result = filter_events(self.events, severity="critical")
+        self.assertEqual(result, [self.loki_critical])
+
+    def test_filter_by_since(self):
+        result = filter_events(self.events, since="2026-08-03T16:04:00+00:00")
+        self.assertEqual(result, [self.ai_edr_b, self.loki_info])
+
+    def test_filter_by_keyword_matches_event_type(self):
+        result = filter_events(self.events, q="SNAPSHOT")  # 大小文字を無視
+        self.assertEqual(result, [self.ai_edr_a])
+
+    def test_filter_by_keyword_matches_raw_payload(self):
+        result = filter_events(self.events, q="1.2.3.4")
+        self.assertEqual(result, [self.loki_critical])
+
+    def test_filters_combine_with_and(self):
+        result = filter_events(self.events, source="ai-edr", q="quarantine")
+        self.assertEqual(result, [self.ai_edr_b])
+
+
+class GroupByTimeWindowTest(unittest.TestCase):
+    def test_empty_list_returns_empty(self):
+        self.assertEqual(group_by_time_window([]), [])
+
+    def test_close_events_from_different_sources_are_grouped(self):
+        ai_edr = parse_ai_edr_line('{"ts": "2026-08-03T16:00:00+00:00", "event": "snapshot_taken"}')
+        loki = parse_loki_protection_line(
+            '{"timestamp": "2026-08-03T16:00:05+00:00", "event_type": "block", '
+            '"severity": "critical", "details": {}}'
+        )
+        groups = group_by_time_window([loki, ai_edr], window_seconds=10)
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(len(groups[0]), 2)
+        self.assertTrue(is_cross_source_group(groups[0]))
+
+    def test_events_far_apart_form_separate_groups(self):
+        first = parse_ai_edr_line('{"ts": "2026-08-03T16:00:00+00:00", "event": "a"}')
+        second = parse_ai_edr_line('{"ts": "2026-08-03T16:05:00+00:00", "event": "b"}')
+        groups = group_by_time_window([first, second], window_seconds=10)
+        self.assertEqual(groups, [[first], [second]])
+
+    def test_transitive_chain_within_window(self):
+        # 各イベント間は7秒(<=10秒)だが、最初と最後は14秒離れている。
+        # それでも数珠つなぎで同じグループになる。
+        e1 = parse_ai_edr_line('{"ts": "2026-08-03T16:00:00+00:00", "event": "a"}')
+        e2 = parse_ai_edr_line('{"ts": "2026-08-03T16:00:07+00:00", "event": "b"}')
+        e3 = parse_ai_edr_line('{"ts": "2026-08-03T16:00:14+00:00", "event": "c"}')
+        groups = group_by_time_window([e1, e2, e3], window_seconds=10)
+        self.assertEqual(groups, [[e1, e2, e3]])
+
+    def test_is_cross_source_group_false_for_single_source(self):
+        e1 = parse_ai_edr_line('{"ts": "2026-08-03T16:00:00+00:00", "event": "a"}')
+        e2 = parse_ai_edr_line('{"ts": "2026-08-03T16:00:01+00:00", "event": "b"}')
+        self.assertFalse(is_cross_source_group([e1, e2]))
 
 
 if __name__ == "__main__":
