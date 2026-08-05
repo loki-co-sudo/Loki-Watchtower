@@ -5,6 +5,13 @@
   --text-muted: #5b6270;
   --border: #e1e4e9;
   --accent: #1e3a8a;
+  --ok: #1a7f37;
+  --error: #b42318;
+  --ai-edr: #1e3a8a;
+  --loki-protection: #7a2e8a;
+  --sev-critical: #b42318;
+  --sev-warning: #9a6700;
+  --sev-info: #5b6270;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -15,6 +22,13 @@
     --text-muted: #9aa1ad;
     --border: #2c3038;
     --accent: #7ba0ff;
+    --ok: #4ade80;
+    --error: #f87171;
+    --ai-edr: #7ba0ff;
+    --loki-protection: #d18ae0;
+    --sev-critical: #f87171;
+    --sev-warning: #facc15;
+    --sev-info: #9aa1ad;
   }
 }
 
@@ -48,6 +62,9 @@ body {
   color: var(--text-muted);
 }
 
+.status-pill--ok { background: color-mix(in srgb, var(--ok) 20%, var(--panel-bg)); color: var(--ok); }
+.status-pill--error { background: color-mix(in srgb, var(--error) 20%, var(--panel-bg)); color: var(--error); }
+
 main {
   max-width: 960px;
   margin: 0 auto;
@@ -68,4 +85,61 @@ main {
   list-style: none;
   margin: 0;
   padding: 0;
+  max-width: 100%;
+}
+
+.event-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.85rem;
+  max-width: 100%;
+}
+
+.event-row:last-child { border-bottom: none; }
+
+.event-time {
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.event-source-badge {
+  flex-shrink: 0;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+
+.source-ai-edr .event-source-badge { color: var(--ai-edr); }
+.source-loki-protection .event-source-badge { color: var(--loki-protection); }
+
+.event-severity {
+  flex-shrink: 0;
+  font-weight: 600;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+}
+
+.severity-critical { color: var(--sev-critical); }
+.severity-warning { color: var(--sev-warning); }
+.severity-info { color: var(--sev-info); }
+
+.event-type {
+  flex-shrink: 0;
+  font-weight: 600;
+}
+
+.event-detail {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.empty-state {
+  color: var(--text-muted);
+  padding: 12px 6px;
 }

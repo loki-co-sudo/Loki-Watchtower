@@ -5,13 +5,21 @@
 
 ## 状況(2026-08-05時点)
 
-- `loki_watchtower/sources.py`(ログの読み込み・正規化、T1-1)と
-  `loki_watchtower/api.py`(`GET /events`、T1-2)を実装・テスト済み
-  (`tests/test_sources.py` / `tests/test_api.py`、計15件通過)。
-  `loki-watchtower serve`で起動し、`curl http://127.0.0.1:8767/events`で確認可能。
-- Web UI(`web/`の配信、T1-3)は未実装。`web/index.html`等のファイル自体は
-  スケルトンとして存在するが、FastAPIアプリからは配信していない。
-- 次にやること: `docs/ROADMAP.md` の **Phase 1 T1-3(Web UIの配信)** から着手する。
+- Phase 1(MVP)は T1-1〜T1-3 まで実装・確認済み。
+  - `loki_watchtower/sources.py`(ログの読み込み・正規化、T1-1)。
+  - `loki_watchtower/api.py`(`GET /events`、T1-2)。
+  - `web/`(素のHTML/JS/CSS)をFastAPIの`StaticFiles`で`/`に配信し、
+    `app.js`が`GET /events`を3秒間隔でポーリングして一覧表示する(T1-3)。
+  - 自動テストは`tests/test_sources.py` / `tests/test_api.py`で計17件通過
+    (`python3 -m pytest tests/ -v`)。
+- **T1-3の手動確認の証跡**: `loki-watchtower serve --port 8769`で起動し、Chrome拡張の
+  ブラウザ自動化ツールで実際に`http://127.0.0.1:8769/`を開いて目視確認した(2026-08-05)。
+  ステータスピルが緑色で「接続中(200件)」と表示され、実機のai-edr監査ログ
+  (`sensor_unreachable`/`snapshot_taken`等)が新しい順(ts降順)に一覧表示されることを確認。
+  JSON詳細部分の折り返しもレイアウト崩れ(横スクロール事故)なく表示された。
+  Loki Protectionのログは下記の権限問題により実機では読めず、この確認ではai-edr側の
+  イベントのみが表示された(意図した挙動)。
+- 次にやること: `docs/ROADMAP.md` の **Phase 2 T2-1(フィルタ・検索)** から着手する。
 - ai-edrの監査ログの実際のパスは `~/projects/Loki-Hearing/ai-edr/agent_controller/config.yaml`
   の `audit.log_path`(既定 `./ai_edr_audit.log.jsonl`、agent_controllerディレクトリからの相対パス)
   を見て解決すること。Loki Protectionのログは固定パス `/var/log/loki-protection.log`。

@@ -42,32 +42,30 @@
 - **受け入れ条件**: `tests/test_sources.py`(実データのサンプル行を使ったテスト)が
   通過すること。**実装済み・通過済み。**
 
-### T1-2. 一覧表示API
+### T1-2. 一覧表示API ✅実装・テスト済み
 
 - **目的**: 正規化した`Event`を時系列でマージし、HTTPで返す。
-- **実装方針**:
-  - `loki_watchtower/api.py`にFastAPIアプリを追加。
-  - `GET /events?limit=200`: 両ソースをマージし、`ts`降順で返す
-    (ai-edrの`control_api.py`の`GET /audit/tail`を参考にできる)。
-  - この時点では認証無し・ループバックbindのみ(T1-3で認証を追加)。
-  - `loki_watchtower/cli.py`に`serve`サブコマンドを追加し、uvicornで起動する。
-- **受け入れ条件**: `TestClient`を使い、2つのログソースのサンプルファイルを読み込ませて
-  `GET /events`が両ソースのイベントを時系列順に返すことを確認するテスト。
+- **実装内容**: `loki_watchtower/api.py`の`build_app()`。
+  `GET /events?limit=200`(既定): 両ソースをマージし、`ts`降順(新しい順)で
+  直近`limit`件を返す。`limit`は1以上でない場合422。認証無し・ループバックbindのみ
+  (T3-1で認証を追加予定)。`loki_watchtower/cli.py`の`serve`サブコマンドで
+  uvicornから起動する。
+  ログファイルが存在しない、または読み取り権限が無い場合(実機で
+  `/var/log/loki-protection.log`が一般ユーザーから読めないケースを確認)は、
+  そのソースを空リストとして扱い500にしない(`sources.read_events()`側で対処)。
+- **受け入れ条件**: `tests/test_api.py`(`TestClient`で2ソースのサンプルファイルを
+  読み込ませ、`GET /events`が時系列降順で返ることを確認)。**実装済み・通過済み。**
 
-### T1-3. 最低限のWeb UI
+### T1-3. 最低限のWeb UI ✅実装・確認済み
 
 - **目的**: ブラウザで開いて時系列一覧を見られるようにする。
-- **実装方針**:
-  - `web/index.html` + `web/app.js` + `web/style.css`(ビルド無し、ai-edrの
-    `gui/dist`と同じ構成方針。ディレクトリ名を`dist`ではなく`web`にしているのは、
-    Pythonパッケージのビルド出力(`python -m build`の既定出力先`./dist/`)との
-    衝突を避けるため)。
-  - `GET /events`をポーリングして表示するだけのシンプルな一覧(ai-edrの監査ログパネルの
-    実装をほぼそのまま流用できる)。
-  - ソース(ai-edr/loki-protection)によって色分け・アイコン等で見分けられるようにする。
-- **受け入れ条件**: 実機で`loki-watchtower serve`を起動し、ブラウザで2ツール分の
-  イベントが時系列で表示されることを目視確認する(自動テストが難しい部分なので、
-  手動確認の証跡をHANDOFF.mdに残すこと)。
+- **実装内容**: `web/index.html` + `web/app.js` + `web/style.css`(ビルド無し)。
+  `loki_watchtower/api.py`が`fastapi.staticfiles.StaticFiles`で`web/`を`/`に配信するため、
+  `loki-watchtower serve`を起動してブラウザで`http://127.0.0.1:8767/`を開くだけで見られる
+  (別途ファイルを開く必要は無い)。`app.js`が`GET /events`を3秒間隔でポーリングし表示する。
+  ソース(ai-edr/loki-protection)は色分けしたバッジで見分けられる。
+- **受け入れ条件**: 実機で`loki-watchtower serve`を起動し、ブラウザで時系列一覧が
+  表示されることを目視確認する。**確認済み(2026-08-05、詳細はHANDOFF.md参照)。**
 
 ---
 

@@ -1,9 +1,9 @@
 # Loki Watchtower
 
-> **現在の状態: 一部実装済みのスケルトン。** ログの読み込み・正規化(`sources.py`、
-> T1-1)と一覧表示API(`api.py`の`GET /events`、T1-2)は実装・テスト済み。
-> ブラウザで見るためのWeb UI配信(T1-3、`web/`をFastAPIから配信する部分)は
-> まだ実装していません。`docs/ROADMAP.md` の Phase 1 T1-3 から着手してください。
+> **現在の状態: Phase 1(MVP)実装済み。** ログの読み込み・正規化(`sources.py`、T1-1)、
+> 一覧表示API(`api.py`の`GET /events`、T1-2)、ブラウザで見るためのWeb UI配信
+> (`web/`をFastAPIから配信、T1-3)まで実装・確認済み。`docs/ROADMAP.md` の
+> Phase 2 T2-1(フィルタ・検索)から着手してください。
 
 ## これは何のためのツールか(パソコン操作に詳しくない方向けの説明)
 
@@ -21,8 +21,8 @@ Loki Watchtowerは、この2つのログを読み込んで**時系列順に1つ�
 - **何をしてくれるの?**
   - ai-edrの監査ログ(`ai_edr_audit.log.jsonl`)とLoki Protectionのログ
     (`loki-protection.log`)を読み込み、共通の形式に変換します。
-  - 2つを時系列でマージして一覧表示します(ブラウザで開く簡単な画面。ただし
-    ブラウザ表示画面そのものは現時点で未実装、`GET /events`でのAPI取得は可能)。
+  - 2つを時系列でマージして一覧表示します(`loki-watchtower serve`を起動し、
+    ブラウザで`http://127.0.0.1:8767/`を開くだけの簡単な画面。3秒ごとに自動更新)。
   - 「何が最初のきっかけだったか」をさかのぼって追いやすくなります。
   - どちらかのログファイルが存在しない、または読み取り権限が無い場合(例:
     Loki Protectionのログはroot書き込みのため一般ユーザーで読めないことがある)は、
@@ -48,10 +48,12 @@ Loki Protectionには元々この用途のために`event_export`という連携
 ## 技術スタック(方針)
 
 - **バックエンド**: Python + FastAPI(ai-edrの`agent_controller/control_api.py`と同じ構成。
-  ループバックのみbind + Bearerトークン認証をPhase 1 T1-3で追加予定)
-- **フロントエンド**: ビルド無しの素のHTML/JS/CSS(ai-edrの`gui/dist`と同じ方針。
-  ブラウザで直接開けるようにする。Tauriのようなデスクトップアプリ化は現時点では不要
-  という判断 — 常時使うツールではなく、必要なときにブラウザで開く想定のため)
+  ループバックのみbind。Bearerトークン認証はPhase 3 T3-1で追加予定)
+- **フロントエンド**: ビルド無しの素のHTML/JS/CSS(`web/`。ai-edrの`gui/dist`と同じ方針だが、
+  Tauriではなくバックエンド自身が`StaticFiles`で配信する。`loki-watchtower serve`を
+  起動してブラウザで`http://127.0.0.1:8767/`を開くだけで見られる。Tauriのような
+  デスクトップアプリ化は現時点では不要という判断 — 常時使うツールではなく、
+  必要なときにブラウザで開く想定のため)
 - **常駐方式**: 現時点ではオンデマンド起動を想定(`loki-watchtower serve`で都度起動)。
   常時稼働が必要になった場合はPhase 3でsystemdユーザーサービス化を検討する。
 
@@ -63,18 +65,16 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[test]"        # APIテスト(TestClient)に必要なhttpx/pytestも入れる場合
 python3 -m pytest tests/ -v     # sources.py / api.py の動作を確認できる
 
-loki-watchtower serve           # http://127.0.0.1:8767 でAPIを起動
-curl http://127.0.0.1:8767/events?limit=50   # 直近50件をts降順(新しい順)で取得
+loki-watchtower serve            # http://127.0.0.1:8767 でAPI+Web UIを起動
+# ブラウザで http://127.0.0.1:8767/ を開くと一覧が見られる
+curl http://127.0.0.1:8767/events?limit=50   # APIのみ叩く場合(直近50件をts降順で取得)
 ```
 
 `GET /events`は認証無し・ループバックbindのみ(T3-1で認証を追加予定)。
-ブラウザで開いて見るためのWeb UI配信(`web/`をFastAPIから返す部分)はT1-3で未実装のため、
-現時点では上記のように`curl`や`loki_watchtower.sources`/`loki_watchtower.api`を
-直接呼び出す使い方になります。
 
 ## 開発を始める人へ
 
-1. `docs/ROADMAP.md` を読み、Phase 1 T1-3(Web UIの配信)から着手する。
+1. `docs/ROADMAP.md` を読み、Phase 2 T2-1(フィルタ・検索)から着手する。
 2. 開発ルールは `CLAUDE.md` に従う(ループ開発・README更新必須・完了後は自動commit/push)。
 3. 実装中の判断や引き継ぎ事項は `docs/HANDOFF.md` に随時追記する。
 4. ai-edr(`~/projects/Loki-Hearing/ai-edr/agent_controller/control_api.py`と

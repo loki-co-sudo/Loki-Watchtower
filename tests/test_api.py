@@ -69,5 +69,30 @@ class GetEventsTest(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
 
 
+class WebUiStaticFilesTest(unittest.TestCase):
+    """T1-3: web/ がFastAPIから配信され、/eventsのAPIルートを奪わないことを確認する。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        config = Config(
+            ai_edr_log_path=str(Path(self._tmp.name) / "missing-ai-edr.jsonl"),
+            loki_protection_log_path=str(Path(self._tmp.name) / "missing-loki-protection.log"),
+        )
+        self.client = TestClient(build_app(config))
+
+    def test_root_serves_index_html(self):
+        response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Loki Watchtower", response.text)
+
+    def test_events_route_still_reachable_alongside_static_mount(self):
+        response = self.client.get("/events")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [])
+
+
 if __name__ == "__main__":
     unittest.main()
