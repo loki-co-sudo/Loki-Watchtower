@@ -129,6 +129,101 @@ async function refreshEvents(token) {
   }
 }
 
+// T4-2: ai-edrのcontrol_api(GET /pending, GET /sensor/quarantine)を読み取り専用で中継した
+// パネル。ai-edrが未起動/トークン未検出の場合はバックエンドが503を返すので、その場合は
+// 「接続できません」と表示するだけに留め、Watchtower自体は問題なく動き続ける。
+
+function renderPendingItem(entry) {
+  const li = document.createElement("li");
+  li.className = "ai-edr-item";
+
+  const time = document.createElement("time");
+  time.className = "ai-edr-item-time";
+  time.textContent = formatDateTime(entry.created_at);
+  li.appendChild(time);
+
+  const action = document.createElement("span");
+  action.className = "ai-edr-item-title";
+  action.textContent = entry.action?.action ?? "?";
+  li.appendChild(action);
+
+  if (entry.reason) {
+    const reason = document.createElement("span");
+    reason.className = "ai-edr-item-detail";
+    reason.textContent = entry.reason;
+    li.appendChild(reason);
+  }
+
+  return li;
+}
+
+function renderQuarantineItem(entry) {
+  const li = document.createElement("li");
+  li.className = "ai-edr-item";
+
+  const path = document.createElement("span");
+  path.className = "ai-edr-item-title";
+  path.textContent = entry.original_path ?? entry.id ?? "?";
+  li.appendChild(path);
+
+  return li;
+}
+
+function renderAiEdrList(listEl, entries, renderItem, emptyText) {
+  listEl.innerHTML = "";
+  if (entries.length === 0) {
+    const li = document.createElement("li");
+    li.className = "empty-state";
+    li.textContent = emptyText;
+    listEl.appendChild(li);
+    return;
+  }
+  for (const entry of entries) {
+    listEl.appendChild(renderItem(entry));
+  }
+}
+
+async function fetchAiEdr(path, token) {
+  return fetch(path, { headers: { Authorization: `Bearer ${token}` } });
+}
+
+async function refreshAiEdrPanel(token) {
+  const statusEl = document.getElementById("ai-edr-status");
+  const pendingList = document.getElementById("ai-edr-pending-list");
+  const quarantineList = document.getElementById("ai-edr-quarantine-list");
+
+  if (!token) {
+    statusEl.textContent = "認証トークンがありません。";
+    return;
+  }
+
+  try {
+    const [pendingRes, quarantineRes] = await Promise.all([
+      fetchAiEdr("/ai-edr/pending", token),
+      fetchAiEdr("/ai-edr/quarantine", token),
+    ]);
+
+    if (pendingRes.status === 503 || quarantineRes.status === 503) {
+      statusEl.textContent = "ai-edrのcontrol APIに接続できません(未起動、またはトークン未検出)。";
+      pendingList.innerHTML = "";
+      quarantineList.innerHTML = "";
+      return;
+    }
+    if (!pendingRes.ok || !quarantineRes.ok) {
+      throw new Error("ai-edr連携の取得に失敗しました");
+    }
+
+    const pending = await pendingRes.json();
+    const quarantine = await quarantineRes.json();
+
+    statusEl.textContent = `承認待ち ${pending.length}件 / 隔離中 ${quarantine.length}件`;
+    renderAiEdrList(pendingList, pending, renderPendingItem, "承認待ちのアクションはありません。");
+    renderAiEdrList(quarantineList, quarantine, renderQuarantineItem, "隔離中のファイルはありません。");
+  } catch (e) {
+    statusEl.textContent = "ai-edr連携の取得でエラーが発生しました。";
+  }
+}
+
 function main() {
   const token = resolveToken();
 
@@ -137,8 +232,12 @@ function main() {
   filterBar.addEventListener("input", () => refreshEvents(token));
   filterBar.addEventListener("change", () => refreshEvents(token));
 
-  refreshEvents(token);
-  setInterval(() => refreshEvents(token), POLL_INTERVAL_MS);
+  const tick = () => {
+    refreshEvents(token);
+    refreshAiEdrPanel(token);
+  };
+  tick();
+  setInterval(tick, POLL_INTERVAL_MS);
 }
 
 main();

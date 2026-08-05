@@ -1,11 +1,12 @@
 # Loki Watchtower
 
-> **現在の状態: Phase 1〜3(T3-1まで)実装済み。** ログの読み込み・正規化(T1-1)、
+> **現在の状態: 実装可能なタスクはPhase 4 T4-2まで完了。** ログの読み込み・正規化(T1-1)、
 > 一覧表示API(T1-2)、Web UI配信(T1-3)、フィルタ・検索(T2-1)、近接イベントの
-> 相関表示(T2-2)、Bearerトークン認証(T3-1)まで実装・確認済み。`docs/ROADMAP.md` の
-> Phase 4 T4-2(ai-edrの承認待ち/隔離状態の表示)から着手してください
-> (T3-3はオンデマンド起動の方針により見送り、T4-1はLoki Protection側の
-> `event_export`フォーマット未確定によりブロック中。詳細はROADMAP参照)。
+> 相関表示(T2-2)、Bearerトークン認証(T3-1)、ai-edrの承認待ち/隔離状態の参照表示(T4-2)
+> まで実装・確認済み。T3-3(systemd化)はオンデマンド起動の方針により見送り、
+> T4-1(Loki Protectionの`event_export`取り込み)はLoki Protection側のフォーマット
+> 未確定によりブロック中(詳細はROADMAP参照)。次に着手できるタスクはPhase 2以降の
+> 追加改善、またはT4-1のブロックが解消された時点でのフォローアップ。
 
 ## これは何のためのツールか(パソコン操作に詳しくない方向けの説明)
 
@@ -33,6 +34,9 @@ Loki Watchtowerは、この2つのログを読み込んで**時系列順に1つ�
   - どちらかのログファイルが存在しない、または読み取り権限が無い場合(例:
     Loki Protectionのログはroot書き込みのため一般ユーザーで読めないことがある)は、
     そのソースを空として扱い、アプリ全体は落ちません。
+  - ai-edr本体のcontrol APIから「承認待ちのアクション」「隔離中のファイル」も参照できます
+    (読み取りのみ。承認・却下・復元はai-edr本体のGUIで行ってください)。ai-edrが未起動、
+    またはトークンが見つからない場合はその旨を表示するだけで、Watchtower自体は動き続けます。
 
 - **なぜ必要なの?**
   - 実際に、ai-edrの誤検知やLoki Protectionの誤検知を調査する際、両方のログ・
@@ -85,16 +89,23 @@ loki-watchtower serve
 TOKEN=$(cat ~/.local/state/loki-watchtower/control_token)
 curl -H "Authorization: Bearer $TOKEN" \
   "http://127.0.0.1:8767/events?limit=50&source=ai-edr&q=snapshot"
+
+# ai-edrの承認待ち/隔離状態(ai-edr未起動時は503)
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8767/ai-edr/pending
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8767/ai-edr/quarantine
 ```
 
 `GET /events`は`limit`(既定200)、`source`(`ai-edr`/`loki-protection`)、`severity`、
 `since`(ISO8601)、`q`(キーワード)のクエリパラメータで絞り込める。ループバックbind +
-Bearerトークン認証(上記参照)。
+Bearerトークン認証(上記参照)。`GET /ai-edr/pending` / `GET /ai-edr/quarantine`は
+ai-edr本体のcontrol_apiを読み取り専用で中継する(ai-edrのトークンは
+`~/.local/state/ai-edr/control_token`から自動で読み込む。見つからない場合は503)。
 
 ## 開発を始める人へ
 
-1. `docs/ROADMAP.md` を読み、Phase 4 T4-2(ai-edrの承認待ち/隔離状態の表示)から着手する
-   (T3-3は見送り、T4-1はブロック中。詳細はROADMAP参照)。
+1. `docs/ROADMAP.md` を確認する。Phase 1〜4のうち実装可能なタスクは完了済み
+   (T3-3は見送り、T4-1はLoki Protection側の仕様待ちでブロック中)。追加改善や
+   T4-1のフォローアップから着手する。
 2. 開発ルールは `CLAUDE.md` に従う(ループ開発・README更新必須・完了後は自動commit/push)。
 3. 実装中の判断や引き継ぎ事項は `docs/HANDOFF.md` に随時追記する。
 4. ai-edr(`~/projects/Loki-Hearing/ai-edr/agent_controller/control_api.py`と

@@ -5,16 +5,20 @@
 
 ## 状況(2026-08-05時点)
 
-- Phase 1〜3(T3-1まで)実装・確認済み。
+- Phase 1〜4のうち実装可能なタスクをすべて実装・確認済み(T1-1〜T3-2、T4-2)。
   - `loki_watchtower/sources.py`: ログの読み込み・正規化(T1-1)、`filter_events`(T2-1)、
     `group_by_time_window` / `is_cross_source_group`(T2-2)。
   - `loki_watchtower/api.py`: `GET /events`(T1-2)。`source`/`severity`/`since`/`q`の
     クエリパラメータ(T2-1)、各イベントへの`correlated`フラグ付与(T2-2)、
     `Authorization: Bearer`必須化(T3-1)。`web/`をStaticFilesで配信(T1-3、認証対象外)。
-  - `loki_watchtower/auth.py`: トークン生成・永続化(T3-1)。
-  - `web/`: フィルタバー・検索欄・相関イベントの左ボーダー表示・トークンURL処理を実装。
-  - 自動テストは`tests/test_sources.py` / `tests/test_api.py` / `tests/test_auth.py`で
-    計41件通過(`python3 -m pytest tests/ -v`)。
+    `GET /ai-edr/pending` / `GET /ai-edr/quarantine`(T4-2、ai-edr未接続時は503/502)。
+  - `loki_watchtower/auth.py`: Watchtower自身のトークン生成・永続化(T3-1)。
+  - `loki_watchtower/ai_edr_client.py`: ai-edrのcontrol_apiへの読み取り専用クライアントと
+    トークン読み込み(T4-2)。
+  - `web/`: フィルタバー・検索欄・相関イベントの左ボーダー表示・トークンURL処理(T2-1/T2-2/T3-1)、
+    「ai-edr の状態(参照のみ)」パネル(T4-2)を実装。
+  - 自動テストは`tests/test_sources.py` / `tests/test_api.py` / `tests/test_auth.py` /
+    `tests/test_ai_edr_client.py`で計53件通過(`python3 -m pytest tests/ -v`)。
 - **T1-3の手動確認の証跡**: `loki-watchtower serve --port 8769`で起動し、Chrome拡張の
   ブラウザ自動化ツールで実際に`http://127.0.0.1:8769/`を開いて目視確認した(2026-08-05)。
   ステータスピルが緑色で「接続中(200件)」と表示され、実機のai-edr監査ログ
@@ -29,14 +33,25 @@
   確認。ページを`?token=`無しで再読み込みしても`sessionStorage`から復元され「接続中」の
   ままであることを確認。検索欄に`snapshot_taken`と入力すると一覧がその場で絞り込まれる
   ことも確認済み。
-- 次にやること: `docs/ROADMAP.md` の **Phase 4 T4-2(ai-edrの承認待ち/隔離状態の表示)**
-  から着手する(T3-3は見送り、T4-1はブロック中。詳細はROADMAP参照)。
+- **T4-2の手動確認の証跡**: `loki-watchtower serve --port 8771`を起動(実機で稼働中の
+  ai-edr `127.0.0.1:8766`のトークンが自動検出された状態)し、ブラウザ自動化ツールで
+  `/ai-edr/pending`・`/ai-edr/quarantine`をcurlで200(空リスト)で取得できることを確認、
+  さらにブラウザで「ai-edr の状態(参照のみ)」パネルが「承認待ち 0件 / 隔離中 0件」
+  「承認待ちのアクションはありません。」「隔離中のファイルはありません。」と正しく
+  空状態を表示することを確認した(2026-08-05)。加えて、`XDG_STATE_HOME`を空のダミー
+  ディレクトリに向けてai-edrトークン未検出を模擬したサーバー(port 8772)でも確認し、
+  CLIに`(ai-edr control APIのトークンが見つからないため、ai-edr連携パネルは無効です)`と
+  表示されること、パネルに「ai-edrのcontrol APIに接続できません(未起動、または
+  トークン未検出)。」と表示されることの両方を確認した。
+- 次にやること: `docs/ROADMAP.md` に実装可能なタスクは残っていない
+  (T3-3は見送り、T4-1はブロック中)。T4-1はLoki Protection側で`event_export`の
+  フォーマットが確定した時点でフォローアップする。
 - ai-edrの監査ログの実際のパスは `~/projects/Loki-Hearing/ai-edr/agent_controller/config.yaml`
   の `audit.log_path`(既定 `./ai_edr_audit.log.jsonl`、agent_controllerディレクトリからの相対パス)
   を見て解決すること。Loki Protectionのログは固定パス `/var/log/loki-protection.log`。
-- ai-edrのcontrol_apiは実機で`127.0.0.1:8766`で稼働中であることを確認済み(T4-2着手時に
-  そのまま使える)。トークンは`~/.local/state/ai-edr/control_token`(同じユーザーなら
-  読み取り可能)。
+- ai-edrのcontrol_apiは実機で`127.0.0.1:8766`で稼働中(`loki_watchtower.config.Config.
+  ai_edr_control_api_url`の既定値もこれに合わせてある)。トークンは
+  `~/.local/state/ai-edr/control_token`(同じユーザーなら読み取り可能)。
 
 ## 解決済み事項
 

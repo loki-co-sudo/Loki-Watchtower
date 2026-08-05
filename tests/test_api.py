@@ -29,12 +29,12 @@ class ApiTestBase(unittest.TestCase):
         self.loki_protection_log = tmp_path / "loki-protection.log"
         self.addCleanup(self._tmp.cleanup)
 
-    def _client(self) -> TestClient:
+    def _client(self, ai_edr_client=None) -> TestClient:
         config = Config(
             ai_edr_log_path=str(self.ai_edr_log),
             loki_protection_log_path=str(self.loki_protection_log),
         )
-        return TestClient(build_app(config, TEST_TOKEN))
+        return TestClient(build_app(config, TEST_TOKEN, ai_edr_client=ai_edr_client))
 
 
 class GetEventsTest(ApiTestBase):
@@ -192,6 +192,72 @@ class GetEventsCorrelationTest(ApiTestBase):
         events = response.json()
         self.assertEqual(len(events), 1)
         self.assertFalse(events[0]["correlated"])
+
+
+class FakeAiEdrClient:
+    """docs/ROADMAP.md Phase 4 T4-2のテスト用。実際のHTTP通信をせず、
+    AiEdrClientと同じインターフェース(available/get_pending/get_quarantine)を提供する。"""
+
+    def __init__(self, *, available=True, pending=None, quarantine=None, error=None):
+        self.available = available
+        self._pending = pending or []
+        self._quarantine = quarantine or []
+        self._error = error
+
+    def get_pending(self):
+        if self._error:
+            raise self._error
+        return self._pending
+
+    def get_quarantine(self):
+        if self._error:
+            raise self._error
+        return self._quarantine
+
+
+class AiEdrProxyTest(ApiTestBase):
+    """docs/ROADMAP.md Phase 4 T4-2: ai-edrのcontrol_apiを読み取り専用で中継する。"""
+
+    def test_get_pending_proxies_fake_client(self):
+        fake = FakeAiEdrClient(pending=[{"id": "abc", "action": {"action": "kill_process"}}])
+
+        response = self._client(ai_edr_client=fake).get("/ai-edr/pending", headers=AUTH_HEADERS)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [{"id": "abc", "action": {"action": "kill_process"}}])
+
+    def test_get_quarantine_proxies_fake_client(self):
+        fake = FakeAiEdrClient(quarantine=[{"quarantine_id": "q1"}])
+
+        response = self._client(ai_edr_client=fake).get(
+            "/ai-edr/quarantine", headers=AUTH_HEADERS
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [{"quarantine_id": "q1"}])
+
+    def test_unavailable_client_returns_503(self):
+        fake = FakeAiEdrClient(available=False)
+
+        response = self._client(ai_edr_client=fake).get("/ai-edr/pending", headers=AUTH_HEADERS)
+
+        self.assertEqual(response.status_code, 503)
+
+    def test_upstream_error_returns_502(self):
+        import httpx
+
+        fake = FakeAiEdrClient(error=httpx.ConnectError("connection refused"))
+
+        response = self._client(ai_edr_client=fake).get("/ai-edr/pending", headers=AUTH_HEADERS)
+
+        self.assertEqual(response.status_code, 502)
+
+    def test_ai_edr_routes_require_auth(self):
+        fake = FakeAiEdrClient()
+
+        response = self._client(ai_edr_client=fake).get("/ai-edr/pending")
+
+        self.assertEqual(response.status_code, 401)
 
 
 class WebUiStaticFilesTest(unittest.TestCase):

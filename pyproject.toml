@@ -12,13 +12,13 @@ license = { text = "MIT" }
 dependencies = [
     "fastapi>=0.110",
     "uvicorn>=0.29",
+    "httpx>=0.27",  # ai-edrのcontrol_apiを読み取り専用で中継するために使う(T4-2)
 ]
 
 [project.optional-dependencies]
-# GET /events のAPIテスト(TestClient)に必要。ランタイムには不要。
+# GET /events のAPIテスト(TestClient)に必要。httpxは上のdependenciesで既にランタイム同梱。
 test = [
     "pytest>=8.0",
-    "httpx>=0.27",
 ]
 
 [project.scripts]

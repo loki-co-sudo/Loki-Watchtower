@@ -1,4 +1,5 @@
-"""FastAPIアプリ本体。docs/ROADMAP.md Phase 1 T1-2/T1-3、Phase 2 T2-1/T2-2、Phase 3 T3-1。
+"""FastAPIアプリ本体。docs/ROADMAP.md Phase 1 T1-2/T1-3、Phase 2 T2-1/T2-2、
+Phase 3 T3-1、Phase 4 T4-2。
 
 ai-edrの`agent_controller/control_api.py`と同じ設計方針(ループバックbind + Bearerトークン認証)を
 踏襲する。読み取り専用(Phase 0の前提)。POST/PUT/DELETEエンドポイントは一切持たせない。
@@ -8,9 +9,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
+import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.staticfiles import StaticFiles
 
+from .ai_edr_client import AiEdrClient, load_ai_edr_token
 from .config import Config
 from .sources import (
     filter_events,
@@ -28,10 +31,12 @@ WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 CORRELATION_WINDOW_SECONDS = 10.0
 
 
-def build_app(config: Config, token: str) -> FastAPI:
+def build_app(config: Config, token: str, ai_edr_client: AiEdrClient | None = None) -> FastAPI:
     def require_auth(authorization: str | None = Header(default=None)) -> None:
         if authorization != f"Bearer {token}":
             raise HTTPException(status_code=401, detail="unauthorized")
+
+    client = ai_edr_client or AiEdrClient(config.ai_edr_control_api_url, load_ai_edr_token())
 
     app = FastAPI(title="Loki Watchtower")
 
@@ -67,6 +72,29 @@ def build_app(config: Config, token: str) -> FastAPI:
         recent = filtered[-limit:]
         recent.reverse()  # ts降順(新しいものが先頭)
         return [{**event, "correlated": id(event) in correlated_ids} for event in recent]
+
+    def _proxy_ai_edr(call) -> list[dict]:
+        if not client.available:
+            raise HTTPException(
+                status_code=503,
+                detail="ai-edr control APIのトークンが見つかりません(未起動または未セットアップ)",
+            )
+        try:
+            return call()
+        except httpx.HTTPError as e:
+            raise HTTPException(
+                status_code=502, detail=f"ai-edr control APIとの通信に失敗しました: {e}"
+            ) from e
+
+    @app.get("/ai-edr/pending", dependencies=[Depends(require_auth)])
+    def get_ai_edr_pending() -> list[dict]:
+        """ai-edrのcontrol_apiのGET /pendingをそのまま中継する(読み取りのみ)。"""
+        return _proxy_ai_edr(client.get_pending)
+
+    @app.get("/ai-edr/quarantine", dependencies=[Depends(require_auth)])
+    def get_ai_edr_quarantine() -> list[dict]:
+        """ai-edrのcontrol_apiのGET /sensor/quarantineをそのまま中継する(読み取りのみ)。"""
+        return _proxy_ai_edr(client.get_quarantine)
 
     # /eventsより後にmountすること(StaticFilesは"/"配下を丸ごと引き受けるcatch-allのため、
     # 先に定義しておかないと/eventsまで静的ファイル探索に奪われてしまう)。web/自体は

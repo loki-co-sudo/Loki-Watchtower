@@ -52,6 +52,25 @@
 
       <ul id="event-list" class="event-list"></ul>
     </section>
+
+    <section class="panel" id="ai-edr-panel">
+      <h2>ai-edr の状態(参照のみ)</h2>
+      <p class="hint">
+        ai-edr本体のcontrol APIを読み取り専用で中継しています。承認・却下・隔離の復元は
+        ai-edr本体のGUIから行ってください。
+      </p>
+      <div id="ai-edr-status" class="hint">読み込み中…</div>
+      <div class="ai-edr-columns">
+        <div>
+          <h3>承認待ち</h3>
+          <ul id="ai-edr-pending-list" class="ai-edr-list"></ul>
+        </div>
+        <div>
+          <h3>隔離中</h3>
+          <ul id="ai-edr-quarantine-list" class="ai-edr-list"></ul>
+        </div>
+      </div>
+    </section>
   </main>
 
   <script src="app.js"></script>

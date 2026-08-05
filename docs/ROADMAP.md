@@ -152,12 +152,22 @@
   (Loki Protection本体のROADMAP参照)ため着手不可。Loki Protection側の実装が進み次第、
   出力フォーマットを確認してから着手すること。
 
-### T4-2. ai-edrの承認待ち/隔離状態の表示(読み取りのみ)
+### T4-2. ai-edrの承認待ち/隔離状態の表示(読み取りのみ) ✅実装・テスト済み
 
 - **目的**: ログの流れだけでなく、「今何が承認待ちか」「今何が隔離中か」も一望できるようにする。
-- **実装方針**: ai-edrの`control_api`の`GET /pending` / `GET /sensor/quarantine`を
-  (Bearerトークンを設定して)読み取り専用で叩き、表示する。**操作(承認/却下/復元)は
-  一切行わない**(Phase 0の前提を参照。操作したい場合はai-edr本体のGUIを使う)。
+- **実装内容**: `loki_watchtower/ai_edr_client.py`の`AiEdrClient`(ai-edrの`control_api`の
+  `GET /pending` / `GET /sensor/quarantine`を読み取り専用で中継)と`load_ai_edr_token`
+  (`~/.local/state/ai-edr/control_token`から自動で読み込む。ai-edrの`control_token.py`と
+  同じパス規則)。`api.py`に`GET /ai-edr/pending` / `GET /ai-edr/quarantine`を追加
+  (Watchtower自身のBearerトークンで保護)。ai-edrのトークンが見つからない場合は503、
+  ai-edr側との通信に失敗した場合は502を返し、Watchtower自体は落とさない。
+  **操作(承認/却下/復元)は一切実装していない**(Phase 0の前提を参照。操作したい場合は
+  ai-edr本体のGUIを使う)。フロントエンドに「ai-edr の状態(参照のみ)」パネルを追加し、
+  承認待ち/隔離中を一覧表示する(3秒間隔でイベント一覧と同時に更新)。
+- **受け入れ条件**: `tests/test_ai_edr_client.py`(トークン読み込み、`httpx.MockTransport`を
+  使ったAPI呼び出しの単体テスト)と`tests/test_api.py::AiEdrProxyTest`(フェイククライアントを
+  注入した中継・503・502・認証のテスト)。**実装済み・通過済み。** 実機で稼働中のai-edr
+  (`127.0.0.1:8766`)に対してブラウザ自動化ツールで目視確認済み(詳細はHANDOFF.md参照)。
 
 ---
 

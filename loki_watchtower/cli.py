@@ -1,6 +1,6 @@
 """Loki Watchtower CLI エントリポイント。
 
-`serve`サブコマンドはdocs/ROADMAP.md Phase 1〜3(T1-2/T1-3/T3-1)まで実装済み。
+`serve`サブコマンドはdocs/ROADMAP.md Phase 1〜4(T1-2/T1-3/T3-1/T4-2)まで実装済み。
 """
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "serve":
         import uvicorn
 
+        from .ai_edr_client import load_ai_edr_token
         from .api import build_app
         from .auth import generate_and_write_token
 
@@ -40,6 +41,11 @@ def main(argv: list[str] | None = None) -> int:
         url = f"http://{config.host}:{config.port}/?token={token}"
         print(f"Loki Watchtower: 以下のURLをブラウザで開いてください(トークン付き)。", file=sys.stderr)
         print(f"  {url}", file=sys.stderr)
+        if load_ai_edr_token() is None:
+            print(
+                "  (ai-edr control APIのトークンが見つからないため、ai-edr連携パネルは無効です)",
+                file=sys.stderr,
+            )
         uvicorn.run(app, host=config.host, port=config.port)
         return 0
 
