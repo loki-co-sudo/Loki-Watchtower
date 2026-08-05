@@ -10,6 +10,7 @@ from loki_watchtower.sources import (
     parse_ai_edr_line,
     parse_loki_protection_line,
     read_events,
+    source_status,
 )
 
 # 実際のai-edr監査ログ・Loki Protectionログから採ったサンプル行(2026-08-04時点)。
@@ -90,6 +91,30 @@ class ReadEventsTest(unittest.TestCase):
             finally:
                 path.chmod(0o600)  # TemporaryDirectoryのクリーンアップのために戻す
             self.assertEqual(events, [])
+
+
+class SourceStatusTest(unittest.TestCase):
+    def test_missing_file_is_missing(self):
+        status = source_status("/tmp/this-log-should-not-exist-loki-watchtower.jsonl")
+        self.assertEqual(status, "missing")
+
+    def test_readable_file_is_ok(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "audit.jsonl"
+            path.write_text('{"ts": "2026-08-03T16:00:00+00:00", "event": "a"}\n')
+
+            self.assertEqual(source_status(path), "ok")
+
+    def test_unreadable_file_is_unreadable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "unreadable.jsonl"
+            path.write_text('{"ts": "2026-08-03T16:00:00+00:00", "event": "a"}\n')
+            path.chmod(0o000)
+            try:
+                status = source_status(path)
+            finally:
+                path.chmod(0o600)
+            self.assertEqual(status, "unreadable")
 
 
 class MergeEventsTest(unittest.TestCase):

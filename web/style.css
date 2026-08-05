@@ -67,6 +67,19 @@ body {
 .status-pill--ok { background: color-mix(in srgb, var(--ok) 20%, var(--panel-bg)); color: var(--ok); }
 .status-pill--error { background: color-mix(in srgb, var(--error) 20%, var(--panel-bg)); color: var(--error); }
 
+.source-warning {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--sev-warning);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--sev-warning) 15%, var(--panel-bg));
+  color: var(--text);
+  font-size: 0.85rem;
+}
+
+.source-warning[hidden] { display: none; }
+.source-warning strong { color: var(--sev-warning); }
+
 main {
   max-width: 960px;
   margin: 0 auto;

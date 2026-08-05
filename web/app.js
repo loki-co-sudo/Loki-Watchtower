@@ -129,6 +129,42 @@ async function refreshEvents(token) {
   }
 }
 
+const SOURCE_LABELS = { "ai-edr": "ai-edr", "loki-protection": "Loki Protection" };
+
+// ログソースが物理的に存在しない(missing)のはツール未インストールの正常な状態だが、
+// 存在するのに読み取り権限が無い(unreadable)場合は「イベントが起きていない」のか
+// 「見えていないだけ」なのか区別が付かず、インシデント調査を誤らせかねない。
+// GET /eventsは黙って空リストにするため、GET /sourcesで実際の状態を確認し、
+// unreadableなソースがあれば警告バナーで正直に伝える(missingでは出さない)。
+async function refreshSourceWarning(token) {
+  const banner = document.getElementById("source-warning");
+  if (!token) return;
+
+  try {
+    const res = await fetch("/sources", { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) return;
+    const sources = await res.json();
+
+    const unreadable = Object.entries(sources).filter(([, info]) => info.status === "unreadable");
+    if (unreadable.length === 0) {
+      banner.hidden = true;
+      banner.textContent = "";
+      return;
+    }
+
+    const parts = unreadable.map(
+      ([name, info]) => `${SOURCE_LABELS[name] ?? name}(${info.path})`
+    );
+    banner.innerHTML =
+      "<strong>権限エラー: </strong>" +
+      `${parts.join("、")} を読み取れないため、このソースのイベントは表示されません。` +
+      " ファイルの読み取り権限を確認してください。";
+    banner.hidden = false;
+  } catch (e) {
+    // 取得に失敗しても致命的ではないので、バナーの状態は変えずに次回のポーリングに委ねる。
+  }
+}
+
 // T4-2: ai-edrのcontrol_api(GET /pending, GET /sensor/quarantine)を読み取り専用で中継した
 // パネル。ai-edrが未起動/トークン未検出の場合はバックエンドが503を返すので、その場合は
 // 「接続できません」と表示するだけに留め、Watchtower自体は問題なく動き続ける。
@@ -234,6 +270,7 @@ function main() {
 
   const tick = () => {
     refreshEvents(token);
+    refreshSourceWarning(token);
     refreshAiEdrPanel(token);
   };
   tick();

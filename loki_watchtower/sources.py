@@ -91,25 +91,39 @@ def _sort_key(event: Event) -> datetime:
         return datetime.min.replace(tzinfo=timezone.utc)
 
 
+def source_status(path: str | Path) -> str:
+    """ログファイルの状態を`"ok"` / `"missing"` / `"unreadable"`で返す。
+
+    `read_events()`はファイル欠如・権限エラーのどちらも空リストにして落ちないことを
+    優先するが、それだけでは利用者から見て「イベントが無い」のか「読めていない」のか
+    区別が付かない(Loki Protectionのログ`/var/log/loki-protection.log`が一般ユーザーから
+    読めないケースが実機で確認されている。詳細はdocs/HANDOFF.md参照)。`missing`は
+    ツール自体が未インストール/未起動の正常な状態だが、`unreadable`は権限設定を見直せば
+    直る可能性がある状態のため、API/UIで区別して伝える(`api.py`の`GET /sources`)。
+    """
+    p = Path(path)
+    if not p.exists():
+        return "missing"
+    try:
+        p.open("rb").close()
+    except PermissionError:
+        return "unreadable"
+    return "ok"
+
+
 def read_events(path: str | Path, source: str) -> list[Event]:
     """指定ソースのログファイルを読み込み、Eventのリストとして返す(ts昇順)。
     ファイルが存在しない場合、または読み取り権限が無い場合は空リストを返す
     (ツールが未インストール/未起動でもWatchtower自体は落ちないようにするため。
-    Loki Protectionのログ`/var/log/loki-protection.log`はroot書き込みのため、
-    一般ユーザーで実行すると権限が無いケースが実機で確認されている)。
+    どちらの状態かを利用者に伝える必要がある場合は`source_status()`を使う)。
     """
     if source not in _PARSERS:
         raise ValueError(f"unknown source: {source!r} (expected one of {list(_PARSERS)})")
     parser = _PARSERS[source]
-    p = Path(path)
-    if not p.exists():
-        return []
-    try:
-        text = p.read_text(encoding="utf-8")
-    except PermissionError:
+    if source_status(path) != "ok":
         return []
     events: list[Event] = []
-    for line in text.splitlines():
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
         event = parser(line)
         if event is not None:
             events.append(event)

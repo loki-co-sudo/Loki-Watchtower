@@ -95,6 +95,43 @@ class GetEventsAuthTest(ApiTestBase):
         self.assertEqual(response.status_code, 200)
 
 
+class GetSourcesTest(ApiTestBase):
+    """`GET /sources`: 各ログソースの状態(ok/missing/unreadable)をそのまま返す。
+    `GET /events`はunreadableでも空リストにして落ちないが、それだけでは利用者から
+    「イベントが無い」のか「読めていない」のか区別が付かないため別エンドポイントで公開する。"""
+
+    def test_requires_auth(self):
+        response = self._client().get("/sources")
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_reports_missing_when_files_absent(self):
+        response = self._client().get("/sources", headers=AUTH_HEADERS)
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["ai-edr"]["status"], "missing")
+        self.assertEqual(body["loki-protection"]["status"], "missing")
+        self.assertEqual(body["ai-edr"]["path"], str(self.ai_edr_log))
+
+    def test_reports_ok_when_file_readable(self):
+        self.ai_edr_log.write_text(AI_EDR_LINES)
+
+        response = self._client().get("/sources", headers=AUTH_HEADERS)
+
+        self.assertEqual(response.json()["ai-edr"]["status"], "ok")
+
+    def test_reports_unreadable_when_permission_denied(self):
+        self.loki_protection_log.write_text(LOKI_PROTECTION_LINES)
+        self.loki_protection_log.chmod(0o000)
+        try:
+            response = self._client().get("/sources", headers=AUTH_HEADERS)
+        finally:
+            self.loki_protection_log.chmod(0o600)
+
+        self.assertEqual(response.json()["loki-protection"]["status"], "unreadable")
+
+
 class GetEventsFilterTest(ApiTestBase):
     """docs/ROADMAP.md Phase 2 T2-1: source/severity/since/qによる絞り込み。"""
 

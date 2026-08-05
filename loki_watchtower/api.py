@@ -21,6 +21,7 @@ from .sources import (
     is_cross_source_group,
     merge_events,
     read_events,
+    source_status,
 )
 
 # リポジトリ直下の web/ (このファイルの2階層上)。ai-edrのgui/distと違いTauri化しない
@@ -72,6 +73,23 @@ def build_app(config: Config, token: str, ai_edr_client: AiEdrClient | None = No
         recent = filtered[-limit:]
         recent.reverse()  # ts降順(新しいものが先頭)
         return [{**event, "correlated": id(event) in correlated_ids} for event in recent]
+
+    @app.get("/sources", dependencies=[Depends(require_auth)])
+    def get_sources() -> dict[str, dict]:
+        """各ログソースの状態(`ok`/`missing`/`unreadable`)をそのまま返す。
+        `GET /events`はunreadableな場合も黙って空リストにするため、そのソースが
+        「イベントが無い」のか「読めていない」のかをフロントエンドが見分けるために使う
+        (docs/HANDOFF.mdの実機確認事項を参照)。"""
+        return {
+            "ai-edr": {
+                "path": str(config.ai_edr_log_path),
+                "status": source_status(config.ai_edr_log_path),
+            },
+            "loki-protection": {
+                "path": str(config.loki_protection_log_path),
+                "status": source_status(config.loki_protection_log_path),
+            },
+        }
 
     def _proxy_ai_edr(call) -> list[dict]:
         if not client.available:
