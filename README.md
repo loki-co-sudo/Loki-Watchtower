@@ -1,12 +1,12 @@
 # Loki Watchtower
 
-> **現在の状態: 実装可能なタスクはPhase 4 T4-2まで完了。** ログの読み込み・正規化(T1-1)、
+> **現在の状態: 実用ライン到達済み(Phase 1〜5)。** ログの読み込み・正規化(T1-1)、
 > 一覧表示API(T1-2)、Web UI配信(T1-3)、フィルタ・検索(T2-1)、近接イベントの
-> 相関表示(T2-2)、Bearerトークン認証(T3-1)、ai-edrの承認待ち/隔離状態の参照表示(T4-2)
-> まで実装・確認済み。T3-3(systemd化)はオンデマンド起動の方針により見送り、
-> T4-1(Loki Protectionの`event_export`取り込み)はLoki Protection側のフォーマット
-> 未確定によりブロック中(詳細はROADMAP参照)。次に着手できるタスクはPhase 2以降の
-> 追加改善、またはT4-1のブロックが解消された時点でのフォローアップ。
+> 相関表示(T2-2)、Bearerトークン認証(T3-1)、ai-edrの承認待ち/隔離状態の参照表示(T4-2)、
+> ログソースが読めない場合の警告表示(T5-1)、CLIの自動テスト(T5-2)まで実装・確認済み。
+> T3-3(systemd化)はオンデマンド起動の方針により見送り、T4-1(Loki Protectionの
+> `event_export`取り込み)はLoki Protection側のフォーマット未確定によりブロック中
+> (詳細はROADMAP参照)。
 
 ## これは何のためのツールか(パソコン操作に詳しくない方向けの説明)
 
@@ -31,9 +31,11 @@ Loki Watchtowerは、この2つのログを読み込んで**時系列順に1つ�
     左ボーダー)で「近くで何か起きていたかもしれない」ことに気づけるようにします
     (厳密な因果関係の断定はしません)。
   - 「何が最初のきっかけだったか」をさかのぼって追いやすくなります。
-  - どちらかのログファイルが存在しない、または読み取り権限が無い場合(例:
-    Loki Protectionのログはroot書き込みのため一般ユーザーで読めないことがある)は、
-    そのソースを空として扱い、アプリ全体は落ちません。
+  - どちらかのログファイルが存在しない場合(ツール未インストール等)は、そのソースを
+    空として扱い、アプリ全体は落ちません。**読み取り権限が無い場合**(例: Loki Protection
+    のログはroot書き込みのため一般ユーザーで読めないことがある。実機で実際に発生している)
+    は、画面上部に警告バナーで対象パスとともに表示します。「イベントが無い」のか
+    「見えていないだけ」なのかを区別できるようにするためです。
   - ai-edr本体のcontrol APIから「承認待ちのアクション」「隔離中のファイル」も参照できます
     (読み取りのみ。承認・却下・復元はai-edr本体のGUIで行ってください)。ai-edrが未起動、
     またはトークンが見つからない場合はその旨を表示するだけで、Watchtower自体は動き続けます。
@@ -93,6 +95,9 @@ curl -H "Authorization: Bearer $TOKEN" \
 # ai-edrの承認待ち/隔離状態(ai-edr未起動時は503)
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8767/ai-edr/pending
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8767/ai-edr/quarantine
+
+# 各ログソースが読めているか(missing/ok/unreadable)
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8767/sources
 ```
 
 `GET /events`は`limit`(既定200)、`source`(`ai-edr`/`loki-protection`)、`severity`、
@@ -100,10 +105,28 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8767/ai-edr/quarantine
 Bearerトークン認証(上記参照)。`GET /ai-edr/pending` / `GET /ai-edr/quarantine`は
 ai-edr本体のcontrol_apiを読み取り専用で中継する(ai-edrのトークンは
 `~/.local/state/ai-edr/control_token`から自動で読み込む。見つからない場合は503)。
+`GET /sources`は各ログソースの状態(`ok`/`missing`/`unreadable`)を返す。
+
+## 既知の制約: Loki Protectionのログが読めない場合がある
+
+`/var/log/loki-protection.log`はLoki Protection本体がroot権限で書き込むファイルで、
+既定のパーミッション(`rw-------`、root所有)のままだと一般ユーザーで動かすWatchtowerからは
+読めません。実機でも実際にこの状態が発生しています。Watchtower側では画面上部の警告
+バナー(T5-1)で気づけるようにしていますが、**読めるようにする対応自体はWatchtowerの
+リポジトリ外の話**(Loki Protection本体の権限設定を変更する必要があり、かつroot操作が
+必要)のため、意図的に実装していません。対応したい場合は次のような選択肢があります
+(どれもLoki Protection側の変更が必要で、セキュリティ上のトレードオフを伴うため、
+実行前によく検討してください)。
+
+- Loki Protection側でログファイルのグループを共有グループ(例: `loki-protection`)にし、
+  Watchtowerを動かすユーザーをそのグループに追加する(`sudo chgrp`/`usermod -aG`)。
+- Loki Protection本体(`loki_protection/logging_utils.py`とsystemdユニット)を変更し、
+  最初からグループ読み取り可能な権限でログファイルを作成する。
+- 対応せず、現状(ai-edr側のイベントのみ表示、警告バナーで自覚できる)を許容する。
 
 ## 開発を始める人へ
 
-1. `docs/ROADMAP.md` を確認する。Phase 1〜4のうち実装可能なタスクは完了済み
+1. `docs/ROADMAP.md` を確認する。Phase 1〜5のうち実装可能なタスクは完了済み
    (T3-3は見送り、T4-1はLoki Protection側の仕様待ちでブロック中)。追加改善や
    T4-1のフォローアップから着手する。
 2. 開発ルールは `CLAUDE.md` に従う(ループ開発・README更新必須・完了後は自動commit/push)。

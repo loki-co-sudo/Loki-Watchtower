@@ -171,6 +171,50 @@
 
 ---
 
+## Phase 5 ― 運用上の気づき(ROADMAP完了後の実用性レビュー)
+
+Phase 1〜4の実装可能なタスクが完了した時点で、「実際に使えるか」の観点で見直した際に
+見つかった項目。新しいユーザー向け機能ではなく、既存実装の誠実さ・堅牢さの改善。
+
+### T5-1. ログソースの状態(missing/unreadable)を利用者に正直に伝える ✅実装・テスト済み
+
+- **目的**: `GET /events`はログファイルが欠如していても権限エラーでも黙って空リストを
+  返す(Watchtowerを落とさないため)。しかしこれでは「Loki Protectionでは何も
+  起きていない」のか「Loki Protectionのログが読めていないだけ」なのか利用者が
+  区別できず、インシデント調査で誤った結論(「Loki Protection側は無関係だった」)を
+  導きかねない。実機で`/var/log/loki-protection.log`が読めない状態が既に発生している
+  (docs/HANDOFF.md参照)ため、これは仮説ではなく実際に起きている問題。
+- **実装内容**: `sources.source_status(path)`が`"ok"` / `"missing"` / `"unreadable"`を
+  返す。`missing`(ツール未インストール)は正常な状態として扱い警告しないが、
+  `unreadable`(ファイルは存在するが読み取り権限が無い)は`GET /sources`
+  (Watchtower自身のBearerトークンで保護)で公開し、フロントエンドが対象パスを含む
+  警告バナー(`web/index.html`の`#source-warning`)を表示する。3秒間隔でイベント一覧と
+  同時に更新される。
+- **受け入れ条件**: `tests/test_sources.py::SourceStatusTest`と
+  `tests/test_api.py::GetSourcesTest`(missing/ok/unreadableそれぞれの状態、認証必須)。
+  **実装済み・通過済み。** 実機(`/var/log/loki-protection.log`が実際に読めない状態)で
+  ブラウザ自動化ツールを使い、バナーに実際のパスと権限エラーの説明が表示されることを
+  目視確認済み(詳細はHANDOFF.md参照)。
+- **意図的に行っていないこと**: `/var/log/loki-protection.log`自体の権限を緩める
+  (`chgrp`/`setfacl`や、Loki Protection本体の`logging_utils.py`・systemdユニットの
+  変更)は、**別プロジェクト(Loki Protection)のセキュリティ設定を変更する話であり、
+  かつroot権限が必要な操作**のため、本タスクのスコープ外とし実行していない。
+  必要であればユーザー自身の判断で対応すること(選択肢はHANDOFF.mdに記載)。
+
+### T5-2. `loki_watchtower/cli.py`の自動テスト ✅実装・テスト済み
+
+- **目的**: `cli.py`はユーザーが実際に叩くエントリポイントだが、これまで自動テストが
+  一切無く、手動でのスモークテストのみに依存していた。
+- **実装内容**: `tests/test_cli.py`で`build_parser()`の既定値(`--host`/`--port`が
+  `Config`の既定値と一致すること)、`--version`が正常終了すること、`serve`が
+  必須サブコマンドであること(未指定・不正な値はargparseが終了コード2で拒否する)を
+  検証。`uvicorn.run()`を実際に起動するテストは行わない(実機でのスモークテストで
+  十分カバーされているため)。あわせて、`serve`以外のサブコマンドが存在しない時点で
+  到達不能だった`main()`内の未実装分岐(デッドコード)を削除した。
+- **受け入れ条件**: `tests/test_cli.py`。**実装済み・通過済み。**
+
+---
+
 ## 実装の進め方(AIエージェント向け運用ルール)
 
 1. **1タスク=1コミット単位**で、上から着手(T1-2から)。

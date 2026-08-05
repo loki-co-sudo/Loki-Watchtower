@@ -25,32 +25,31 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # サブコマンドは"serve"のみ登録されており(build_parser参照)、
+    # add_subparsers(required=True)によりargs.commandは常に"serve"になる
+    # (それ以外の値はargparse自体がここに到達する前にエラー終了する)。
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    if args.command == "serve":
-        import uvicorn
+    import uvicorn
 
-        from .ai_edr_client import load_ai_edr_token
-        from .api import build_app
-        from .auth import generate_and_write_token
+    from .ai_edr_client import load_ai_edr_token
+    from .api import build_app
+    from .auth import generate_and_write_token
 
-        config = Config(host=args.host, port=args.port)
-        token = generate_and_write_token()
-        app = build_app(config, token)
-        url = f"http://{config.host}:{config.port}/?token={token}"
-        print(f"Loki Watchtower: 以下のURLをブラウザで開いてください(トークン付き)。", file=sys.stderr)
-        print(f"  {url}", file=sys.stderr)
-        if load_ai_edr_token() is None:
-            print(
-                "  (ai-edr control APIのトークンが見つからないため、ai-edr連携パネルは無効です)",
-                file=sys.stderr,
-            )
-        uvicorn.run(app, host=config.host, port=config.port)
-        return 0
-
-    print(f"[未実装] '{args.command}' はまだ実装されていません。docs/ROADMAP.md を参照してください。", file=sys.stderr)
-    return 1
+    config = Config(host=args.host, port=args.port)
+    token = generate_and_write_token()
+    app = build_app(config, token)
+    url = f"http://{config.host}:{config.port}/?token={token}"
+    print(f"Loki Watchtower: 以下のURLをブラウザで開いてください(トークン付き)。", file=sys.stderr)
+    print(f"  {url}", file=sys.stderr)
+    if load_ai_edr_token() is None:
+        print(
+            "  (ai-edr control APIのトークンが見つからないため、ai-edr連携パネルは無効です)",
+            file=sys.stderr,
+        )
+    uvicorn.run(app, host=config.host, port=config.port)
+    return 0
 
 
 if __name__ == "__main__":

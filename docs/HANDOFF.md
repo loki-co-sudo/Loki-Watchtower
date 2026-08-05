@@ -5,21 +5,26 @@
 
 ## 状況(2026-08-05時点)
 
-- Phase 1〜4のうち実装可能なタスクをすべて実装・確認済み(T1-1〜T3-2、T4-2)。
+- Phase 1〜5のうち実装可能なタスクをすべて実装・確認済み(T1-1〜T3-2、T4-2、T5-1、T5-2)。
+  Phase 5はROADMAP完了後に「実用ラインか」を見直して見つかった実用性改善(新機能ではない)。
   - `loki_watchtower/sources.py`: ログの読み込み・正規化(T1-1)、`filter_events`(T2-1)、
-    `group_by_time_window` / `is_cross_source_group`(T2-2)。
+    `group_by_time_window` / `is_cross_source_group`(T2-2)、`source_status`(T5-1)。
   - `loki_watchtower/api.py`: `GET /events`(T1-2)。`source`/`severity`/`since`/`q`の
     クエリパラメータ(T2-1)、各イベントへの`correlated`フラグ付与(T2-2)、
     `Authorization: Bearer`必須化(T3-1)。`web/`をStaticFilesで配信(T1-3、認証対象外)。
     `GET /ai-edr/pending` / `GET /ai-edr/quarantine`(T4-2、ai-edr未接続時は503/502)。
+    `GET /sources`(T5-1、各ソースのok/missing/unreadableを返す)。
   - `loki_watchtower/auth.py`: Watchtower自身のトークン生成・永続化(T3-1)。
   - `loki_watchtower/ai_edr_client.py`: ai-edrのcontrol_apiへの読み取り専用クライアントと
     トークン読み込み(T4-2)。
+  - `loki_watchtower/cli.py`: `serve`のみが有効なサブコマンドである前提で、到達不能だった
+    未実装分岐(デッドコード)を削除(T5-2)。
   - `web/`: フィルタバー・検索欄・相関イベントの左ボーダー表示・トークンURL処理(T2-1/T2-2/T3-1)、
-    「ai-edr の状態(参照のみ)」パネル(T4-2)を実装。
+    「ai-edr の状態(参照のみ)」パネル(T4-2)、ログソースが読み取れない場合の警告バナー
+    `#source-warning`(T5-1)を実装。
   - 自動テストは`tests/test_sources.py` / `tests/test_api.py` / `tests/test_auth.py` /
-    `tests/test_ai_edr_client.py` / `tests/test_web_assets.py`で計54件通過
-    (`python3 -m pytest tests/ -v`)。
+    `tests/test_ai_edr_client.py` / `tests/test_web_assets.py` / `tests/test_cli.py`で
+    計66件通過(`python3 -m pytest tests/ -v`)。
 - **T1-3の手動確認の証跡**: `loki-watchtower serve --port 8769`で起動し、Chrome拡張の
   ブラウザ自動化ツールで実際に`http://127.0.0.1:8769/`を開いて目視確認した(2026-08-05)。
   ステータスピルが緑色で「接続中(200件)」と表示され、実機のai-edr監査ログ
@@ -44,9 +49,18 @@
   CLIに`(ai-edr control APIのトークンが見つからないため、ai-edr連携パネルは無効です)`と
   表示されること、パネルに「ai-edrのcontrol APIに接続できません(未起動、または
   トークン未検出)。」と表示されることの両方を確認した。
+- **T5-1の手動確認の証跡**: `loki-watchtower serve --port 8773`を起動し、実機で実際に
+  `/var/log/loki-protection.log`が読めない状態のままブラウザ自動化ツールで開いたところ、
+  画面上部に「権限エラー: Loki Protection(/var/log/loki-protection.log) を読み取れないため、
+  このソースのイベントは表示されません。ファイルの読み取り権限を確認してください。」という
+  警告バナーが表示されることを確認した(2026-08-05)。
 - 次にやること: `docs/ROADMAP.md` に実装可能なタスクは残っていない
   (T3-3は見送り、T4-1はブロック中)。T4-1はLoki Protection側で`event_export`の
-  フォーマットが確定した時点でフォローアップする。
+  フォーマットが確定した時点でフォローアップする。Loki Protectionのログの権限問題
+  (下記「解決済み事項」参照)自体を解消したい場合は、README.md「既知の制約」に
+  記載した選択肢からユーザー自身に判断してもらうこと(Watchtower側の対応は完了している。
+  Loki Protection側の権限緩和は別プロジェクトの変更かつroot操作が必要なため、
+  Watchtowerのタスクとしては実施していない)。
 - ai-edrの監査ログの実際のパスは `~/projects/Loki-Hearing/ai-edr/agent_controller/config.yaml`
   の `audit.log_path`(既定 `./ai_edr_audit.log.jsonl`、agent_controllerディレクトリからの相対パス)
   を見て解決すること。Loki Protectionのログは固定パス `/var/log/loki-protection.log`。
