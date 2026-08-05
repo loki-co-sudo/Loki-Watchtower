@@ -88,8 +88,10 @@ def _sort_key(event: Event) -> datetime:
 
 def read_events(path: str | Path, source: str) -> list[Event]:
     """指定ソースのログファイルを読み込み、Eventのリストとして返す(ts昇順)。
-    ファイルが存在しない場合は空リストを返す(ツールが未インストール/未起動でも
-    Watchtower自体は落ちないようにするため)。
+    ファイルが存在しない場合、または読み取り権限が無い場合は空リストを返す
+    (ツールが未インストール/未起動でもWatchtower自体は落ちないようにするため。
+    Loki Protectionのログ`/var/log/loki-protection.log`はroot書き込みのため、
+    一般ユーザーで実行すると権限が無いケースが実機で確認されている)。
     """
     if source not in _PARSERS:
         raise ValueError(f"unknown source: {source!r} (expected one of {list(_PARSERS)})")
@@ -97,8 +99,12 @@ def read_events(path: str | Path, source: str) -> list[Event]:
     p = Path(path)
     if not p.exists():
         return []
+    try:
+        text = p.read_text(encoding="utf-8")
+    except PermissionError:
+        return []
     events: list[Event] = []
-    for line in p.read_text(encoding="utf-8").splitlines():
+    for line in text.splitlines():
         event = parser(line)
         if event is not None:
             events.append(event)

@@ -1,18 +1,29 @@
 """FastAPIアプリ本体。docs/ROADMAP.md Phase 1 T1-2。
 
-**現時点では未実装。** 実装時の方針:
-- ai-edrの`agent_controller/control_api.py`と同じ設計(ループバックbind、
-  Bearerトークン認証は T3-1 で追加)を踏襲する。
-- `GET /events`: `sources.read_events()` で両ソースを読み、`sources.merge_events()`で
-  マージして返す。クエリパラメータ(`limit`, `source`, `severity`, `since`, `q`)は
-  T2-1で追加する。
-- 読み取り専用(Phase 0の前提)。POST/PUT/DELETEエンドポイントは一切持たせない。
+ai-edrの`agent_controller/control_api.py`と同じ設計方針(ループバックbind)を踏襲する。
+Bearerトークン認証はT3-1で追加する(現時点では未認証)。
+
+読み取り専用(Phase 0の前提)。POST/PUT/DELETEエンドポイントは一切持たせない。
 """
 from __future__ import annotations
 
+from fastapi import FastAPI, Query
+
 from .config import Config
+from .sources import Event, merge_events, read_events
 
 
-def build_app(config: Config):  # -> fastapi.FastAPI (T1-2で実装)
-    """FastAPIアプリを構築する。T1-2で実装すること。"""
-    raise NotImplementedError("T1-2で実装する(docs/ROADMAP.md参照)")
+def build_app(config: Config) -> FastAPI:
+    app = FastAPI(title="Loki Watchtower")
+
+    @app.get("/events")
+    def get_events(limit: int = Query(default=200, gt=0)) -> list[Event]:
+        """両ソースをマージし、直近`limit`件をts降順(新しい順)で返す。"""
+        ai_edr_events = read_events(config.ai_edr_log_path, "ai-edr")
+        loki_events = read_events(config.loki_protection_log_path, "loki-protection")
+        merged = merge_events(ai_edr_events, loki_events)  # ts昇順
+        recent = merged[-limit:]
+        recent.reverse()  # ts降順(新しいものが先頭)
+        return recent
+
+    return app

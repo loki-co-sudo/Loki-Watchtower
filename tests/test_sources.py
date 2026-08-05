@@ -74,6 +74,20 @@ class ReadEventsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             read_events("/tmp/does-not-matter.jsonl", "not-a-real-source")
 
+    def test_unreadable_file_returns_empty_list(self):
+        # 実機で確認された事象: /var/log/loki-protection.log はroot書き込みのため、
+        # 一般ユーザーで実行すると権限エラーになりうる。ファイル欠如と同様に
+        # 空リストで扱い、Watchtower全体が落ちないようにする。
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "unreadable.jsonl"
+            path.write_text('{"ts": "2026-08-03T16:00:00+00:00", "event": "a"}\n')
+            path.chmod(0o000)
+            try:
+                events = read_events(path, "ai-edr")
+            finally:
+                path.chmod(0o600)  # TemporaryDirectoryのクリーンアップのために戻す
+            self.assertEqual(events, [])
+
 
 class MergeEventsTest(unittest.TestCase):
     def test_merges_across_timezones_in_chronological_order(self):

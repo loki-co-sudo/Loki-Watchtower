@@ -1,8 +1,9 @@
 # Loki Watchtower
 
-> **現在の状態: 一部実装済みのスケルトン。** ログの読み込み・正規化(`sources.py`)は
-> 実装・テスト済みだが、Web UIでの表示(`api.py`/`web/`)はまだ実装していません。
-> `docs/ROADMAP.md` の Phase 1 T1-2 から着手してください。
+> **現在の状態: 一部実装済みのスケルトン。** ログの読み込み・正規化(`sources.py`、
+> T1-1)と一覧表示API(`api.py`の`GET /events`、T1-2)は実装・テスト済み。
+> ブラウザで見るためのWeb UI配信(T1-3、`web/`をFastAPIから配信する部分)は
+> まだ実装していません。`docs/ROADMAP.md` の Phase 1 T1-3 から着手してください。
 
 ## これは何のためのツールか(パソコン操作に詳しくない方向けの説明)
 
@@ -20,8 +21,12 @@ Loki Watchtowerは、この2つのログを読み込んで**時系列順に1つ�
 - **何をしてくれるの?**
   - ai-edrの監査ログ(`ai_edr_audit.log.jsonl`)とLoki Protectionのログ
     (`loki-protection.log`)を読み込み、共通の形式に変換します。
-  - 2つを時系列でマージして一覧表示します(ブラウザで開く簡単な画面)。
+  - 2つを時系列でマージして一覧表示します(ブラウザで開く簡単な画面。ただし
+    ブラウザ表示画面そのものは現時点で未実装、`GET /events`でのAPI取得は可能)。
   - 「何が最初のきっかけだったか」をさかのぼって追いやすくなります。
+  - どちらかのログファイルが存在しない、または読み取り権限が無い場合(例:
+    Loki Protectionのログはroot書き込みのため一般ユーザーで読めないことがある)は、
+    そのソースを空として扱い、アプリ全体は落ちません。
 
 - **なぜ必要なの?**
   - 実際に、ai-edrの誤検知やLoki Protectionの誤検知を調査する際、両方のログ・
@@ -55,16 +60,21 @@ Loki Protectionには元々この用途のために`event_export`という連携
 ```bash
 cd Loki-Watchtower
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e .
-python3 -m pytest tests/ -v   # sources.py のログ読み込みが動くことを確認できる
+pip install -e ".[test]"        # APIテスト(TestClient)に必要なhttpx/pytestも入れる場合
+python3 -m pytest tests/ -v     # sources.py / api.py の動作を確認できる
+
+loki-watchtower serve           # http://127.0.0.1:8767 でAPIを起動
+curl http://127.0.0.1:8767/events?limit=50   # 直近50件をts降順(新しい順)で取得
 ```
 
-Web UIはまだ実装していないため、現時点では`loki_watchtower.sources`をPythonから
-直接呼び出す以外の使い道はありません。
+`GET /events`は認証無し・ループバックbindのみ(T3-1で認証を追加予定)。
+ブラウザで開いて見るためのWeb UI配信(`web/`をFastAPIから返す部分)はT1-3で未実装のため、
+現時点では上記のように`curl`や`loki_watchtower.sources`/`loki_watchtower.api`を
+直接呼び出す使い方になります。
 
 ## 開発を始める人へ
 
-1. `docs/ROADMAP.md` を読み、Phase 1 T1-2(FastAPIでの一覧表示API)から着手する。
+1. `docs/ROADMAP.md` を読み、Phase 1 T1-3(Web UIの配信)から着手する。
 2. 開発ルールは `CLAUDE.md` に従う(ループ開発・README更新必須・完了後は自動commit/push)。
 3. 実装中の判断や引き継ぎ事項は `docs/HANDOFF.md` に随時追記する。
 4. ai-edr(`~/projects/Loki-Hearing/ai-edr/agent_controller/control_api.py`と

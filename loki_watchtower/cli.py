@@ -1,7 +1,7 @@
 """Loki Watchtower CLI エントリポイント。
 
-現時点ではコマンドライン引数の骨格のみ。`serve`(Web UIの起動)は
-docs/ROADMAP.md の T1-2/T1-3 で実装する。
+`serve`サブコマンドはdocs/ROADMAP.md T1-2(API)まで実装済み。
+Web UI配信(T1-3)は未実装。
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_serve = sub.add_parser("serve", help="Web UIをローカルで起動する(未実装、T1-2/T1-3)")
+    p_serve = sub.add_parser("serve", help="APIサーバーをループバックで起動する")
     p_serve.add_argument("--host", default=Config.host)
     p_serve.add_argument("--port", type=int, default=Config.port)
 
@@ -28,6 +28,16 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.command == "serve":
+        import uvicorn
+
+        from .api import build_app
+
+        config = Config(host=args.host, port=args.port)
+        app = build_app(config)
+        uvicorn.run(app, host=config.host, port=config.port)
+        return 0
 
     print(f"[未実装] '{args.command}' はまだ実装されていません。docs/ROADMAP.md を参照してください。", file=sys.stderr)
     return 1

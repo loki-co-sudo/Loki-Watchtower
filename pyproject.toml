@@ -14,6 +14,13 @@ dependencies = [
     "uvicorn>=0.29",
 ]
 
+[project.optional-dependencies]
+# GET /events のAPIテスト(TestClient)に必要。ランタイムには不要。
+test = [
+    "pytest>=8.0",
+    "httpx>=0.27",
+]
+
 [project.scripts]
 loki-watchtower = "loki_watchtower.cli:main"
 
