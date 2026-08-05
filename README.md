@@ -1,13 +1,14 @@
 # Loki Watchtower
 
-> **現在の状態: 実用ライン到達済み(Phase 1〜5)。** ログの読み込み・正規化(T1-1)、
+> **現在の状態: 実用ライン到達済み(Phase 1〜6)。** ログの読み込み・正規化(T1-1)、
 > 一覧表示API(T1-2)、Web UI配信(T1-3)、フィルタ・検索(T2-1)、近接イベントの
 > 相関表示(T2-2)、Bearerトークン認証(T3-1)、ai-edrの承認待ち/隔離状態の参照表示(T4-2)、
-> ログソースが読めない場合の警告表示(T5-1)、CLIの自動テスト(T5-2)まで実装・確認済み。
-> T3-3(systemd化)はオンデマンド起動の方針により見送り、T4-1(Loki Protectionの
-> `event_export`取り込み)はLoki Protection側のフォーマット未確定によりブロック中
-> (詳細はROADMAP参照)。Loki Protectionのログが読めない問題への対処法は下記
-> 「既知の制約」を参照(Loki Protection側に対応済みのopt-in設定あり)。
+> ログソースが読めない場合の警告表示(T5-1)、CLIの自動テスト(T5-2)、
+> **デスクトップアプリ化(T6-1、Tauri。`gui/`)** まで実装・確認済み。T3-3(systemd化)は
+> オンデマンド起動の方針により見送り、T4-1(Loki Protectionの`event_export`取り込み)は
+> Loki Protection側のフォーマット未確定によりブロック中(詳細はROADMAP参照)。
+> Loki Protectionのログが読めない問題への対処法は下記「既知の制約」を参照
+> (Loki Protection側に対応済みのopt-in設定あり)。
 
 ## これは何のためのツールか(パソコン操作に詳しくない方向けの説明)
 
@@ -69,11 +70,20 @@ Loki Protectionには元々この用途のために`event_export`という連携
   開いてもらう方式(Jupyter Notebookの起動時トークンURLと同じ考え方)。開いた直後にJS側で
   URLからトークンを取り除き`sessionStorage`に保持する。`web/`配下の静的ファイル自体
   (index.html/app.js/style.css)は非公開データを含まないため認証不要。
-- **フロントエンド**: ビルド無しの素のHTML/JS/CSS(`web/`。ai-edrの`gui/dist`と同じ方針だが、
-  Tauriではなくバックエンド自身が`StaticFiles`で配信する。Tauriのようなデスクトップアプリ化は
-  現時点では不要という判断 — 常時使うツールではなく、必要なときにブラウザで開く想定のため)
-- **常駐方式**: オンデマンド起動(`loki-watchtower serve`で都度起動)。常時起動する必要性は
-  薄いと判断し、systemdユーザーサービス化(ROADMAP T3-3)は見送っている。
+- **フロントエンド**: ビルド無しの素のHTML/JS/CSS(`web/`)。ブラウザ(`loki-watchtower serve`
+  経由でバックエンド自身が`StaticFiles`で配信)と、デスクトップアプリ(`gui/`、下記参照)の
+  両方から同じファイルを使う(`window.__TAURI__`の有無で内部的に分岐する)。
+- **デスクトップアプリ(`gui/`、T6-1)**: Tauri製。ai-edrの`gui/`と同じ「Rust側が
+  ループバック限定APIへの薄い認証済みクライアントとして`#[tauri::command]`を実装する」
+  設計を踏襲しているが、Watchtowerは常時稼働のデーモンではなく開いている間だけ動けば
+  よいビューアという性質上、ai-edrのようなsystemdユーザーサービス化はせず、
+  **アプリ自身がPythonバックエンドをサイドカー(子プロセス)として起動・終了まで
+  管理する**(アイコンをダブルクリックするだけで完結する)。バックエンドは
+  PyInstallerで単体バイナリにビルドし、Tauriのサイドカーとしてインストーラに
+  同梱するため、エンドユーザーはPython/venvのセットアップ不要。
+- **常駐方式**: オンデマンド起動(`loki-watchtower serve`またはデスクトップアプリの起動で
+  都度起動)。常時起動する必要性は薄いと判断し、systemdユーザーサービス化(ROADMAP T3-3)は
+  見送っている。
 
 ## セットアップ(現状でできること)
 
@@ -108,6 +118,39 @@ ai-edr本体のcontrol_apiを読み取り専用で中継する(ai-edrのトー�
 `~/.local/state/ai-edr/control_token`から自動で読み込む。見つからない場合は503)。
 `GET /sources`は各ログソースの状態(`ok`/`missing`/`unreadable`)を返す。
 
+## デスクトップアプリとして使う(`gui/`)
+
+ブラウザでURLを開く方式が面倒な場合、ダブルクリックで起動できるデスクトップアプリも
+使えます。中身はブラウザ版と同じ`web/`のフロントエンドとPythonバックエンドで、
+Tauriでネイティブウィンドウにまとめたものです。
+
+```bash
+# 1. Pythonバックエンドを単体バイナリにビルド(初回・更新時のみ)
+python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[test]" pyinstaller
+./scripts/build-sidecar.sh
+
+# 2. Tauriアプリの依存関係をインストール
+cd gui && npm install
+
+# 3a. 開発モードで起動して試す
+npm run tauri dev
+
+# 3b. または配布用インストーラ(.deb/.rpm/.AppImage)をビルド
+npm run tauri build
+# => gui/src-tauri/target/release/bundle/{deb,rpm,appimage}/ に生成される
+# .debはアプリケーションランチャーにも登録される(sudo dpkg -i "Loki Watchtower_0.1.0_amd64.deb")
+```
+
+アプリを起動すると、バックエンド(`loki-watchtower serve`相当)が子プロセスとして
+自動的に起動し、アプリを閉じると一緒に終了します(手動で`loki-watchtower serve`を
+起動しておく必要はありません)。**ただし同時に両方(デスクトップアプリと手動の
+`loki-watchtower serve`)を起動すると、どちらも同じポート(8767)を使おうとして
+衝突するため、片方だけ使ってください。**
+
+ブラウザ版のトークンURL方式(T3-1)と違い、デスクトップアプリはRust側が
+`~/.local/state/loki-watchtower/control_token`を直接読んで認証するため、
+URLをコピーする手間はありません。
+
 ## 既知の制約: Loki Protectionのログが読めない場合がある
 
 `/var/log/loki-protection.log`はLoki Protection本体がroot権限で書き込むファイルで、
@@ -138,7 +181,7 @@ Loki Protection側のイベントも一覧に表示されるようになりま�
 
 ## 開発を始める人へ
 
-1. `docs/ROADMAP.md` を確認する。Phase 1〜5のうち実装可能なタスクは完了済み
+1. `docs/ROADMAP.md` を確認する。Phase 1〜6のうち実装可能なタスクは完了済み
    (T3-3は見送り、T4-1はLoki Protection側の仕様待ちでブロック中)。追加改善や
    T4-1のフォローアップから着手する。
 2. 開発ルールは `CLAUDE.md` に従う(ループ開発・README更新必須・完了後は自動commit/push)。

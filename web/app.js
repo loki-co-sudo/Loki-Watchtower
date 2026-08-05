@@ -1,14 +1,33 @@
 // Loki Watchtower フロントエンド。ビルド無しの素のJS(ai-edrのgui/dist/app.jsと同じ方針)。
 // GET /events をポーリングして一覧表示するだけの読み取り専用ビューア。
+// ブラウザ(loki-watchtower serve + このファイルをFastAPIが配信)と、デスクトップアプリ
+// (gui/、Tauriのwebview内でこのファイルを直接読み込む)の両方から使われる。
 
 const POLL_INTERVAL_MS = 3000;
 const TOKEN_STORAGE_KEY = "watchtower_token";
 
-// T3-1: サーバーはTauriと違いローカルファイルを直接読めない素のブラウザJSのため、
+// デスクトップアプリ(gui/)のTauri webview内で実行されているかどうか。
+// Tauri側(withGlobalTauri: true)がwindow.__TAURI__を注入するため、これで判定できる。
+const IS_TAURI = typeof window !== "undefined" && "__TAURI__" in window;
+
+// GET /events, /sources, /ai-edr/pending, /ai-edr/quarantine に対応するTauriコマンド名。
+const TAURI_COMMANDS = {
+  "/events": "get_events",
+  "/sources": "get_sources",
+  "/ai-edr/pending": "get_ai_edr_pending",
+  "/ai-edr/quarantine": "get_ai_edr_quarantine",
+};
+
+// T3-1: ブラウザ経由の場合、素のブラウザJSはローカルファイルを直接読めないため、
 // `loki-watchtower serve`起動時に表示される`?token=...`付きURLからトークンを受け取る
 // (Jupyter Notebookの起動時トークンURLと同じ考え方)。受け取ったら即座にURLから取り除き、
 // タブの再読み込みに備えてsessionStorageへ保存する。
+// デスクトップアプリの場合はRust側(gui/src-tauri/src/main.rs)がトークンファイルを
+// 直接読んで認証するため、フロントエンドはトークンを意識しない(ダミー値を返すだけ)。
 function resolveToken() {
+  if (IS_TAURI) {
+    return "tauri-managed";
+  }
   const params = new URLSearchParams(window.location.search);
   const fromUrl = params.get("token");
   if (fromUrl) {
@@ -18,6 +37,28 @@ function resolveToken() {
     return fromUrl;
   }
   return sessionStorage.getItem(TOKEN_STORAGE_KEY);
+}
+
+// GET相当のAPI呼び出しを一本化する。Tauri内ではRustの#[tauri::command]をinvoke()経由で、
+// ブラウザではfetch()+Bearerヘッダで呼ぶ。どちらの経路でも呼び出し側からは
+// { ok, status, json() } という同じ形(fetchのResponseに似た最小限のインターフェース)で
+// 扱えるようにし、以降のコードをTauri/ブラウザで分岐させずに済むようにする。
+async function apiGet(path, token, params = {}) {
+  if (IS_TAURI) {
+    const { invoke } = window.__TAURI__.core;
+    const result = await invoke(TAURI_COMMANDS[path], params);
+    return {
+      ok: result.status >= 200 && result.status < 300,
+      status: result.status,
+      json: async () => result.body,
+    };
+  }
+  const cleaned = Object.fromEntries(
+    Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "")
+  );
+  const qs = new URLSearchParams(cleaned).toString();
+  const url = qs ? `${path}?${qs}` : path;
+  return fetch(url, { headers: { Authorization: `Bearer ${token}` } });
 }
 
 function formatDateTime(iso) {
@@ -38,18 +79,16 @@ function currentFilters() {
   const severity = document.getElementById("filter-severity").value;
   const q = document.getElementById("filter-q").value.trim();
 
-  const params = new URLSearchParams({ limit: "200" });
-  if (source) params.set("source", source);
-  if (severity) params.set("severity", severity);
-  if (q) params.set("q", q);
-  return params;
+  return {
+    limit: 200,
+    source: source || undefined,
+    severity: severity || undefined,
+    q: q || undefined,
+  };
 }
 
 async function fetchEvents(token) {
-  const params = currentFilters();
-  const res = await fetch(`/events?${params.toString()}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  const res = await apiGet("/events", token, currentFilters());
   if (!res.ok) {
     throw new Error(`GET /events failed: ${res.status}`);
   }
@@ -141,7 +180,7 @@ async function refreshSourceWarning(token) {
   if (!token) return;
 
   try {
-    const res = await fetch("/sources", { headers: { Authorization: `Bearer ${token}` } });
+    const res = await apiGet("/sources", token);
     if (!res.ok) return;
     const sources = await res.json();
 
@@ -220,7 +259,7 @@ function renderAiEdrList(listEl, entries, renderItem, emptyText) {
 }
 
 async function fetchAiEdr(path, token) {
-  return fetch(path, { headers: { Authorization: `Bearer ${token}` } });
+  return apiGet(path, token);
 }
 
 async function refreshAiEdrPanel(token) {

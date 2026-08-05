@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "loki-watchtower-serverサイドカーの起動・終了のみを許可する",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    {
+      "identifier": "shell:allow-execute",
+      "allow": [
+        {
+          "name": "binaries/loki-watchtower-server",
+          "sidecar": true
+        }
+      ]
+    },
+    "shell:allow-kill"
+  ]
+}

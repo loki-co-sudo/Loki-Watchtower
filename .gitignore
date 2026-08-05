@@ -5,3 +5,10 @@ __pycache__/
 build/
 dist/
 .venv/
+
+# gui/ (Tauriデスクトップアプリ)。ビルド成果物は毎回再生成できるためコミットしない。
+gui/node_modules/
+gui/src-tauri/target/
+gui/src-tauri/gen/
+# PyInstallerでビルドしたサイドカーバイナリ(scripts/build-sidecar.shで再生成する)。
+gui/src-tauri/binaries/

@@ -3,6 +3,46 @@
 このファイルは、次のセッション/エージェントが作業を続けるための一時的な引き継ぎメモです。
 恒久的な仕様は README.md、将来の機能開発計画は ROADMAP.md を参照してください。
 
+## 状況(2026-08-06時点)
+
+- **T6-1(デスクトップアプリ化、Tauri)実装・実機確認済み。** ユーザーから「デスクトップ
+  アプリにしてほしい、工数がかかってもインストーラが欲しい」との要望を受け、
+  `gui/`にTauri v2プロジェクトを新設した。詳細はdocs/ROADMAP.md T6-1参照。
+  - `gui/src-tauri/src/main.rs`: サイドカー(`loki-watchtower-server`、PyInstallerで
+    ビルドしたPythonバックエンド単体バイナリ)をアプリ起動時にspawnし、ウィンドウを
+    閉じたら終了する。`#[tauri::command]`(`get_events`/`get_sources`/
+    `get_ai_edr_pending`/`get_ai_edr_quarantine`)がWatchtower自身のトークンファイルを
+    読んでHTTPで中継する。
+  - `scripts/build-sidecar.sh` + `scripts/sidecar_entrypoint.py`: PyInstallerで
+    `loki_watchtower.cli:main`の`serve`相当を単体バイナリ化。`web/`を`--add-data`で
+    同梱するため、`loki_watchtower/api.py`の`WEB_DIR`解決に`sys._MEIPASS`対応の分岐を
+    追加した(非凍結時の挙動は変更無し、pytest66件は影響無し)。
+  - `web/app.js`: `window.__TAURI__`の有無で`invoke()`/`fetch()`を切り替える
+    `apiGet()`抽象を追加。ブラウザ版(T3-1のトークンURL方式)は無変更。
+  - **実機で踏んだ2つの罠(いずれも解決済み)**:
+    1. Rustの`call_json`が最初`Result<Value, String>`(生のJSON bodyのみ)を返しており、
+       `web/app.js`側は`{status, body}`形式を期待していたため、ステータスコード判定が
+       全て`undefined`になり「APIに接続できません」表示になった。
+       `ApiResponse{status: u16, body: Value}`を返すよう修正して解決(2xx以外もOkとして
+       返し、接続不可時のみErrにする方針に統一)。
+    2. `on_window_event`の`CloseRequested`でサイドカーの直接の子プロセス(PyInstaller
+       onefileのブートローダー)だけをkillしても、Linuxのonefile仕様上ブートローダーが
+       forkした実体(Python/uvicorn)が孤児化して残り続けた(ポート8767を握ったまま)。
+       `pkill -9 -P <bootloaderのpid>`で子孫プロセスも先に終わらせてから直接の子を
+       killする方式に変更して解決。**`xdotool windowclose`(EWMH経由の閉じるリクエスト)
+       ではこの`CloseRequested`イベント自体が発火せず**、`Alt+F4`(または実際に閉じる
+       ボタンをクリック)でのみ発火することも実機で確認した(検証・実装時の注意点として
+       記録)。
+  - `npm run tauri build`で.deb/.rpm/.AppImageの3種類のインストーラを生成し、
+    `dpkg-deb -c`で`loki-watchtower-server`・`loki-watchtower-gui`・アイコン一式・
+    `.desktop`ファイルが正しく同梱されていることを確認した。
+  - アイコン(`gui/src-tauri/icons/`)はデザイン専用資産が無いため、ブランドカラーを
+    使った簡易SVGからの暫定生成。差し替え可能。
+  - 「ゆくゆく関連ツール(ai-edr、Loki Protection)も全部パッケージングしたい」という
+    ユーザーの将来的な希望が出ているが、**本タスクではWatchtower単体のみ対応**。
+    複数ツールの統合パッケージングは別途計画が必要(ROADMAP T6-1の「意図的にスコープ外と
+    したこと」参照)。
+
 ## 状況(2026-08-05時点)
 
 - Phase 1〜5のうち実装可能なタスクをすべて実装・確認済み(T1-1〜T3-2、T4-2、T5-1、T5-2)。
@@ -93,4 +133,9 @@
 
 ## 未決定事項(実装前に判断が必要)
 
-- 現時点でなし。新たな未決定事項が出た場合はここに追記すること。
+- **関連ツール(ai-edr、Loki Protection)を含めた統合パッケージング**: ユーザーから
+  「ゆくゆく全部パッケージングしたい」という将来的な希望が出ているが、まだ具体的な
+  設計判断はしていない。着手する場合、各ツールの起動方式の違い(ai-edrはsystemd
+  ユーザーサービス、Loki Protectionはroot権限のsystemdシステムサービス、Watchtowerは
+  T6-1でサイドカー方式)をどう扱うか、1つのランチャーアプリにまとめるのか個別
+  インストーラのままにするのか等、着手前に方針を決める必要がある。

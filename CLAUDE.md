@@ -7,8 +7,12 @@
 コーディングは1回きりの「直線」ではなく、チェックが通るまで回す「ループ」で行う:
 
 1. 【変更】コードを修正・追加する。
-2. 【検証】`python3 -m pytest tests/ -v` を実行する。フロントエンド(`dist/`)はビルド無しの
-   素のHTML/JS/CSSのため、`npm test`/`npm run build`は無い。
+2. 【検証】`python3 -m pytest tests/ -v` を実行する。ブラウザ用フロントエンド(`web/`)は
+   ビルド無しの素のHTML/JS/CSSのため、`npm test`/`npm run build`は無い。
+   **`gui/`(デスクトップアプリ、Tauri)を触った場合のみ追加で**: `cd gui/src-tauri &&
+   cargo build`(Rustにはユニットテストは無い。ai-edrの薄いAPIプロキシ層と同じ方針で、
+   手動スモークテスト — `npm run tauri dev`で実際に起動し、実データが表示されることの
+   確認 — で代替する。詳細はdocs/HANDOFF.md参照)。
 3. 【修正】失敗したらエラーログを読み、原因を特定して直し、手順2へ戻る。
 
 停止条件:

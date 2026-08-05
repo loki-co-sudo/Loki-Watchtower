@@ -215,6 +215,58 @@ Phase 1〜4の実装可能なタスクが完了した時点で、「実際に使
 
 ---
 
+## Phase 6 ― デスクトップアプリ化(ユーザー要望により追加)
+
+### T6-1. Tauriによるデスクトップアプリ化(インストーラ配布) ✅実装・確認済み
+
+- **目的**: ブラウザでURLを開く方式ではなく、アイコンをダブルクリックするだけで使える
+  デスクトップアプリにしてほしいというユーザー要望。工数がかかってもインストーラが
+  欲しい、将来的には関連ツール(ai-edr、Loki Protection)も含めてパッケージングしたい、
+  という要望を受けて着手した(README「技術スタック」で以前「Tauriのようなデスクトップ
+  アプリ化は現時点では不要」としていた判断を、ユーザーの明示的な要望により転換)。
+- **実装内容**:
+  - `gui/`にTauri(v2)プロジェクトを新設。参考実装はai-edrの`gui/`
+    (`~/projects/Loki-Hearing/ai-edr/gui/src-tauri/src/main.rs`)。ただしai-edrと違い、
+    バックエンドはsystemdサービス化せず、**Tauriアプリ自身が子プロセス(サイドカー)
+    として起動・終了まで管理する**(Watchtowerは常時稼働のデーモンではなく開いている
+    間だけ動けばよいビューアという性質に合わせた設計判断)。
+  - `scripts/build-sidecar.sh`でPythonバックエンド(`loki_watchtower.cli:main`の
+    `serve`相当)をPyInstallerで単体バイナリ化し、Tauriのサイドカー命名規則
+    (`<name>-<target-triple>`)で`gui/src-tauri/binaries/`に配置する。
+    `loki_watchtower/api.py`の`WEB_DIR`解決を`sys._MEIPASS`(PyInstaller凍結時の
+    展開先)にも対応させた。
+  - `gui/src-tauri/src/main.rs`: `#[tauri::command]`として`get_events`/`get_sources`/
+    `get_ai_edr_pending`/`get_ai_edr_quarantine`を実装(Watchtower自身のトークンファイル
+    `~/.local/state/loki-watchtower/control_token`を読んで認証)。HTTPステータスコードを
+    そのままフロントエンドへ返す`ApiResponse{status, body}`型にして、`fetch()`の
+    `Response`と同じ感覚でTauri/ブラウザ両方から扱えるようにした。
+  - `web/app.js`に`window.__TAURI__`の有無で`invoke()`/`fetch()`を切り替える
+    `apiGet()`抽象を追加。ブラウザ版(T3-1のトークンURL方式)の挙動は変更していない。
+  - ウィンドウを閉じたらサイドカーを終了する(`on_window_event`の`CloseRequested`)。
+    **実機で判明した罠**: PyInstallerのonefileバイナリはLinuxでは実体(Python/uvicorn)
+    を子プロセスとしてforkし、ブートローダー自身は後片付け用に残る仕様のため、
+    直接の子(ブートローダー)だけをkillしても実体が孤児化して残ってしまう。
+    `pkill -9 -P <pid>`で子孫プロセスも含めて終了させることで解決した。
+  - アイコンはデザイン専用資産が無いため、ブランドカラー(`--accent: #1e3a8a`)を使った
+    簡易SVG(`gui/src-tauri/icons/icon-source.svg`)から生成した暫定案。差し替え可能。
+- **受け入れ条件**: 自動テストは無し(Rust側はai-edrと同じ薄いAPIプロキシ層のため
+  ユニットテストの対象が薄く、ai-edr自身も同じ方針でテストを持たない)。代わりに実機で
+  `npm run tauri dev`を起動し、ブラウザ自動化ツールが使えないネイティブウィンドウのため
+  ImageMagick(`import -window root`)でデスクトップをスクリーンショットして目視確認した。
+  イベント一覧・警告バナー・ai-edrパネル・検索フィルタ(`invoke()`経由のクエリパラメータ
+  渡し含む)が実データで正しく動作すること、ウィンドウを閉じるとサイドカーの全プロセスが
+  終了しポート8767が解放されることを確認した。`npm run tauri build`で.deb/.rpm/.AppImageの
+  3種類のインストーラが生成され、.debには`loki-watchtower-server`(サイドカー)・
+  `loki-watchtower-gui`・アイコン一式・`.desktop`ファイルが正しく同梱されていることも
+  確認済み(`dpkg-deb -c`で中身を検証)。**実装・実機確認済み。**
+- **意図的にスコープ外としたこと**: ai-edr・Loki Protectionを含めた「関連ツール全部の
+  パッケージング」はユーザーの将来的な希望として言及されたが、本タスクではWatchtower
+  単体のデスクトップアプリ化のみを実施した。複数ツールの統合パッケージングは、
+  各ツールの起動・認証方式の違いを踏まえた別途の設計判断が必要なため、着手する場合は
+  改めて計画すること。
+
+---
+
 ## 実装の進め方(AIエージェント向け運用ルール)
 
 1. **1タスク=1コミット単位**で、上から着手(T1-2から)。

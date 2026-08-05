@@ -6,6 +6,7 @@ ai-edrの`agent_controller/control_api.py`と同じ設計方針(ループバッ�
 """
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Literal
 
@@ -24,9 +25,24 @@ from .sources import (
     source_status,
 )
 
-# リポジトリ直下の web/ (このファイルの2階層上)。ai-edrのgui/distと違いTauri化しない
-# 方針(README「技術スタック」参照)のため、FastAPI自身がここを静的配信する。
-WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
+def _resolve_web_dir() -> Path:
+    """`web/`の場所を解決する。
+
+    通常はリポジトリ直下の`web/`(このファイルの2階層上)。ブラウザからは
+    FastAPI自身が静的配信する(下記のStaticFilesマウント)。
+
+    PyInstallerで単体バイナリに凍結されている場合(デスクトップアプリ`gui/`の
+    サイドカーとして動く場合。`scripts/build-sidecar.sh`参照)は、ソースツリーの
+    相対パスが存在しないため、PyInstallerが展開する一時ディレクトリ(`sys._MEIPASS`)
+    配下の`web/`を見る(`--add-data`で同梱、ビルドスクリプト参照)。
+    """
+    if hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS) / "web"  # type: ignore[attr-defined]
+    return Path(__file__).resolve().parent.parent / "web"
+
+
+WEB_DIR = _resolve_web_dir()
 
 # 異ソースイベントを相関候補として見せる時間窓(秒)。docs/ROADMAP.md Phase 2 T2-2。
 CORRELATION_WINDOW_SECONDS = 10.0

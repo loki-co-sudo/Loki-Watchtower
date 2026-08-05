@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <circle cx="256" cy="256" r="248" fill="#1e3a8a" />
+  <g fill="#f5f6f8">
+    <!-- 見張り台の脚 -->
+    <path d="M180 400 L226 190 L286 190 L332 400 Z" fill="none" stroke="#f5f6f8" stroke-width="14" />
+    <line x1="196" y1="330" x2="316" y2="330" stroke="#f5f6f8" stroke-width="10" />
+    <line x1="208" y1="270" x2="304" y2="270" stroke="#f5f6f8" stroke-width="10" />
+    <!-- 見張り台の小屋 -->
+    <rect x="196" y="140" width="120" height="60" rx="4" />
+    <polygon points="186,140 256,96 326,140" />
+    <!-- ビーコン(見張りの光) -->
+    <circle cx="256" cy="118" r="10" fill="#fbbf24" />
+  </g>
+</svg>
