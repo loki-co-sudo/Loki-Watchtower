@@ -56,11 +56,18 @@
   警告バナーが表示されることを確認した(2026-08-05)。
 - 次にやること: `docs/ROADMAP.md` に実装可能なタスクは残っていない
   (T3-3は見送り、T4-1はブロック中)。T4-1はLoki Protection側で`event_export`の
-  フォーマットが確定した時点でフォローアップする。Loki Protectionのログの権限問題
-  (下記「解決済み事項」参照)自体を解消したい場合は、README.md「既知の制約」に
-  記載した選択肢からユーザー自身に判断してもらうこと(Watchtower側の対応は完了している。
-  Loki Protection側の権限緩和は別プロジェクトの変更かつroot操作が必要なため、
-  Watchtowerのタスクとしては実施していない)。
+  フォーマットが確定した時点でフォローアップする。
+- **Loki Protection側の権限緩和(2026-08-05、ユーザー承認の上で実施)**:
+  `~/projects/Loki-Protection-for-Kali-Linux`(別リポジトリ)に
+  `log_group_readable_group`(既定`null`、opt-in)を追加するコミットを行い、push済み
+  (`3299f78`)。グループ名を`config.json`に指定するとログファイルが`0640`+そのグループ
+  所有になり、ローテーション後も維持される。Loki Protection側194件のテスト全通過を確認
+  (追加した`GroupReadableLogHandlerTest`6件含む)。非root環境で実際に`0640`+指定グループへの
+  変更が反映されることも確認済み。**ただしグループ作成・ユーザーのグループ追加・
+  config.json編集・デーモン再起動は利用者自身がroot権限で行う必要がある**(手順はWatchtower
+  README「既知の制約」とLoki Protection README「4. 安全に使うための注意事項」に記載)。
+  この設定を実際に有効化した後は、Watchtowerの`GET /sources`で`loki-protection`が
+  `"unreadable"`から`"ok"`に変わることを確認すること。
 - ai-edrの監査ログの実際のパスは `~/projects/Loki-Hearing/ai-edr/agent_controller/config.yaml`
   の `audit.log_path`(既定 `./ai_edr_audit.log.jsonl`、agent_controllerディレクトリからの相対パス)
   を見て解決すること。Loki Protectionのログは固定パス `/var/log/loki-protection.log`。
@@ -74,10 +81,11 @@
   `/var/log/loki-protection.log`は`-rw------- root root`で、一般ユーザー(`loki`)からは
   `PermissionError`になることを確認した。`sources.read_events()`はファイル欠如の場合と
   同様にこれを捕捉し空リストを返す(`GET /events`は500にならずai-edr側のイベントのみ返す)。
-  `loki-protection`グループへの参加案内等は行っていない(読み取り専用ツールとして、
-  権限が無い場合は黙ってそのソースを欠落させる方針で割り切った)。今後Loki Protection側で
-  グループ共有読み取りに対応した場合は、`config.py`のデフォルトパスやREADMEの記述を
-  見直すこと。
+  Watchtower側では権限が無い場合は黙ってそのソースを欠落させつつ、`GET /sources`+
+  警告バナー(T5-1)で利用者に気づけるようにする方針で割り切った。恒久的な解消策として
+  Loki Protection側に`log_group_readable_group`設定を追加済み(上記「次にやること」参照)。
+  Watchtower側の`config.py`のデフォルトパス自体は変更不要(グループ共有読み取りが
+  有効化されればパスはそのまま読めるようになる)。
 - **T2-2の相関表示の時間窓**: `api.CORRELATION_WINDOW_SECONDS = 10.0`として実装済み
   (`sources.group_by_time_window`)。実機のai-edrログは通常イベント間隔が数十秒以上あるため
   10秒では過剰にグルーピングされない見込みだが、実データの傾向が変わった場合は

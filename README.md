@@ -6,7 +6,8 @@
 > ログソースが読めない場合の警告表示(T5-1)、CLIの自動テスト(T5-2)まで実装・確認済み。
 > T3-3(systemd化)はオンデマンド起動の方針により見送り、T4-1(Loki Protectionの
 > `event_export`取り込み)はLoki Protection側のフォーマット未確定によりブロック中
-> (詳細はROADMAP参照)。
+> (詳細はROADMAP参照)。Loki Protectionのログが読めない問題への対処法は下記
+> 「既知の制約」を参照(Loki Protection側に対応済みのopt-in設定あり)。
 
 ## これは何のためのツールか(パソコン操作に詳しくない方向けの説明)
 
@@ -111,18 +112,29 @@ ai-edr本体のcontrol_apiを読み取り専用で中継する(ai-edrのトー�
 
 `/var/log/loki-protection.log`はLoki Protection本体がroot権限で書き込むファイルで、
 既定のパーミッション(`rw-------`、root所有)のままだと一般ユーザーで動かすWatchtowerからは
-読めません。実機でも実際にこの状態が発生しています。Watchtower側では画面上部の警告
-バナー(T5-1)で気づけるようにしていますが、**読めるようにする対応自体はWatchtowerの
-リポジトリ外の話**(Loki Protection本体の権限設定を変更する必要があり、かつroot操作が
-必要)のため、意図的に実装していません。対応したい場合は次のような選択肢があります
-(どれもLoki Protection側の変更が必要で、セキュリティ上のトレードオフを伴うため、
-実行前によく検討してください)。
+読めません。読めない間はWatchtower側の画面上部に警告バナー(T5-1)が表示されます
+(`GET /sources`の`status: "unreadable"`)。
 
-- Loki Protection側でログファイルのグループを共有グループ(例: `loki-protection`)にし、
-  Watchtowerを動かすユーザーをそのグループに追加する(`sudo chgrp`/`usermod -aG`)。
-- Loki Protection本体(`loki_protection/logging_utils.py`とsystemdユニット)を変更し、
-  最初からグループ読み取り可能な権限でログファイルを作成する。
-- 対応せず、現状(ai-edr側のイベントのみ表示、警告バナーで自覚できる)を許容する。
+**Loki Protection側(別リポジトリ)に対応済みの解決策があります。** Loki Protectionの
+`config.json`に`log_group_readable_group`(既定`null`、opt-in)を追加してあり、
+グループ名を指定するとログファイルがそのグループから読み取り可能(`0640`)になります
+(ローテーション時も維持される)。有効化するには:
+
+```bash
+# 1. 共有グループを作成し、Watchtowerを動かすユーザーを追加(要sudo、ユーザー自身が実行)
+sudo groupadd loki-protection
+sudo usermod -aG loki-protection <ユーザー名>   # 反映にはログアウト/ログインが必要
+
+# 2. Loki Protectionのconfig.json (/etc/loki-protection/config.json) に追記
+#    "log_group_readable_group": "loki-protection"
+
+# 3. Loki Protectionを再起動して反映
+sudo systemctl restart loki-protection
+```
+
+グループ作成・ユーザー追加・設定変更はいずれもroot操作を伴うため、Watchtower側からは
+自動化していません(ユーザー自身の判断で実行してください)。有効化後は警告バナーが消え、
+Loki Protection側のイベントも一覧に表示されるようになります。
 
 ## 開発を始める人へ
 
