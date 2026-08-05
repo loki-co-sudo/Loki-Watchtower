@@ -18,7 +18,8 @@
   - `web/`: フィルタバー・検索欄・相関イベントの左ボーダー表示・トークンURL処理(T2-1/T2-2/T3-1)、
     「ai-edr の状態(参照のみ)」パネル(T4-2)を実装。
   - 自動テストは`tests/test_sources.py` / `tests/test_api.py` / `tests/test_auth.py` /
-    `tests/test_ai_edr_client.py`で計53件通過(`python3 -m pytest tests/ -v`)。
+    `tests/test_ai_edr_client.py` / `tests/test_web_assets.py`で計54件通過
+    (`python3 -m pytest tests/ -v`)。
 - **T1-3の手動確認の証跡**: `loki-watchtower serve --port 8769`で起動し、Chrome拡張の
   ブラウザ自動化ツールで実際に`http://127.0.0.1:8769/`を開いて目視確認した(2026-08-05)。
   ステータスピルが緑色で「接続中(200件)」と表示され、実機のai-edr監査ログ
@@ -63,7 +64,11 @@
   権限が無い場合は黙ってそのソースを欠落させる方針で割り切った)。今後Loki Protection側で
   グループ共有読み取りに対応した場合は、`config.py`のデフォルトパスやREADMEの記述を
   見直すこと。
+- **T2-2の相関表示の時間窓**: `api.CORRELATION_WINDOW_SECONDS = 10.0`として実装済み
+  (`sources.group_by_time_window`)。実機のai-edrログは通常イベント間隔が数十秒以上あるため
+  10秒では過剰にグルーピングされない見込みだが、実データの傾向が変わった場合は
+  チューニング値として調整してよい(仕様として固定されたものではない)。
 
 ## 未決定事項(実装前に判断が必要)
 
-- T2-2の「相関表示」の時間窓(既定案10秒)は仮値。実装時に実データで調整してよい。
+- 現時点でなし。新たな未決定事項が出た場合はここに追記すること。
