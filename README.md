@@ -95,24 +95,27 @@ python3 -m pytest tests/ -v     # sources.py / api.py の動作を確認でき�
 
 loki-watchtower serve
 # => Loki Watchtower: 以下のURLをブラウザで開いてください(トークン付き)。
-#      http://127.0.0.1:8767/?token=...
+#      http://127.0.0.1:8768/?token=...
 # 表示されたURLをそのままブラウザで開くと一覧が見られる。
 
 # APIだけを叩く場合はトークンをAuthorizationヘッダーに付ける
 TOKEN=$(cat ~/.local/state/loki-watchtower/control_token)
 curl -H "Authorization: Bearer $TOKEN" \
-  "http://127.0.0.1:8767/events?limit=50&source=ai-edr&q=snapshot"
+  "http://127.0.0.1:8768/events?limit=50&source=ai-edr&q=snapshot"
 
 # ai-edrの承認待ち/隔離状態(ai-edr未起動時は503)
-curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8767/ai-edr/pending
-curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8767/ai-edr/quarantine
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8768/ai-edr/pending
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8768/ai-edr/quarantine
 
 # 各ログソースが読めているか(missing/ok/unreadable)
-curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8767/sources
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8768/sources
 ```
 
 `GET /events`は`limit`(既定200)、`source`(`ai-edr`/`loki-protection`)、`severity`、
-`since`(ISO8601)、`q`(キーワード)のクエリパラメータで絞り込める。ループバックbind +
+`since`(ISO8601)、`q`(キーワード)のクエリパラメータで絞り込める。`routine=false`を付けると、
+正常時に絶え間なく出る記録(ai-edrのスナップショット取得、外部から届かない待ち受けポート、通常のroot
+プロセス起動)を除く。画面は既定で除いており、「定期的な記録も表示」で全件を表示できる。ai-edrの記録には
+重要度が無いため、承認待ち・実行した対応・Huginnの判定・センサーやAIの停止にだけWatchtower側で付ける。ループバックbind +
 Bearerトークン認証(上記参照)。`GET /ai-edr/pending` / `GET /ai-edr/quarantine`は
 ai-edr本体のcontrol_apiを読み取り専用で中継する(ai-edrのトークンは
 `~/.local/state/ai-edr/control_token`から自動で読み込む。見つからない場合は503)。
@@ -144,7 +147,7 @@ npm run tauri build
 アプリを起動すると、バックエンド(`loki-watchtower serve`相当)が子プロセスとして
 自動的に起動し、アプリを閉じると一緒に終了します(手動で`loki-watchtower serve`を
 起動しておく必要はありません)。**ただし同時に両方(デスクトップアプリと手動の
-`loki-watchtower serve`)を起動すると、どちらも同じポート(8767)を使おうとして
+`loki-watchtower serve`)を起動すると、どちらも同じポート(8768)を使おうとして
 衝突するため、片方だけ使ってください。**
 
 ブラウザ版のトークンURL方式(T3-1)と違い、デスクトップアプリはRust側が
@@ -161,22 +164,17 @@ URLをコピーする手間はありません。
 **Loki Protection側(別リポジトリ)に対応済みの解決策があります。** Loki Protectionの
 `config.json`に`log_group_readable_group`(既定`null`、opt-in)を追加してあり、
 グループ名を指定するとログファイルがそのグループから読み取り可能(`0640`)になります
-(ローテーション時も維持される)。有効化するには:
+(ローテーション時も維持される)。次の1回の実行で有効になります(要sudo):
 
 ```bash
-# 1. 共有グループを作成し、Watchtowerを動かすユーザーを追加(要sudo、ユーザー自身が実行)
-sudo groupadd loki-protection
-sudo usermod -aG loki-protection <ユーザー名>   # 反映にはログアウト/ログインが必要
-
-# 2. Loki Protectionのconfig.json (/etc/loki-protection/config.json) に追記
-#    "log_group_readable_group": "loki-protection"
-
-# 3. Loki Protectionを再起動して反映
-sudo systemctl restart loki-protection
+sudo ./scripts/setup-log-access.sh        # 既定のグループは adm
 ```
 
-グループ作成・ユーザー追加・設定変更はいずれもroot操作を伴うため、Watchtower側からは
-自動化していません(ユーザー自身の判断で実行してください)。有効化後は警告バナーが消え、
+設定ファイルだけを変えても有効になりません。Loki Protectionのサービスには`CAP_CHOWN`が無く、
+既存のログには追記専用の属性(`chattr +a`)が付いているため、グループの変更が失敗します。
+スクリプトは、権限を増やす代わりにサービスへ補助グループを追加し、今のログの権限を1回だけ直してから
+再起動します。行う内容と戻し方はスクリプトの先頭にあります。
+有効化後は警告バナーが消え、
 Loki Protection側のイベントも一覧に表示されるようになります。
 
 ## 開発を始める人へ
@@ -184,7 +182,7 @@ Loki Protection側のイベントも一覧に表示されるようになりま�
 1. `docs/ROADMAP.md` を確認する。Phase 1〜6のうち実装可能なタスクは完了済み
    (T3-3は見送り、T4-1はLoki Protection側の仕様待ちでブロック中)。追加改善や
    T4-1のフォローアップから着手する。
-2. 開発ルールは `CLAUDE.md` に従う(ループ開発・README更新必須・完了後は自動commit/push)。
+2. 開発ルールは `AGENTS.md` に従う(ループ開発・README更新必須・完了後は自動commit/push)。
 3. 実装中の判断や引き継ぎ事項は `docs/HANDOFF.md` に随時追記する。
 4. ai-edr(`~/projects/Loki-Hearing/ai-edr/agent_controller/control_api.py`と
    `gui/dist/`)のFastAPI+素のJSの実装パターンをそのまま参考にできる

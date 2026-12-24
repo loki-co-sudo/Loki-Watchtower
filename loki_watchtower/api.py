@@ -20,6 +20,7 @@ from .sources import (
     filter_events,
     group_by_time_window,
     is_cross_source_group,
+    is_routine,
     merge_events,
     read_events,
     source_status,
@@ -53,7 +54,7 @@ def build_app(config: Config, token: str, ai_edr_client: AiEdrClient | None = No
         if authorization != f"Bearer {token}":
             raise HTTPException(status_code=401, detail="unauthorized")
 
-    client = ai_edr_client or AiEdrClient(config.ai_edr_control_api_url, load_ai_edr_token())
+    client = ai_edr_client or AiEdrClient(config.ai_edr_control_api_url, load_ai_edr_token(), token_loader=load_ai_edr_token)
 
     app = FastAPI(title="Loki Watchtower")
 
@@ -64,11 +65,13 @@ def build_app(config: Config, token: str, ai_edr_client: AiEdrClient | None = No
         severity: str | None = None,
         since: str | None = None,
         q: str | None = None,
+        routine: bool = True,
     ) -> list[dict]:
         """両ソースをマージし、フィルタを適用した上で直近`limit`件をts降順(新しい順)で返す。
         各イベントには、直近の異ソースイベントと時間的に近い(既定10秒以内)場合に
         `correlated: true`が付与される(厳密な因果関係の断定ではなく、目視で追いやすくする
         ための目印。docs/ROADMAP.md Phase 2 T2-2)。
+        `routine=false`で、正常時に絶え間なく出る記録(`sources.is_routine`)を除く。
         """
         ai_edr_events = read_events(config.ai_edr_log_path, "ai-edr")
         loki_events = read_events(config.loki_protection_log_path, "loki-protection")
@@ -86,6 +89,8 @@ def build_app(config: Config, token: str, ai_edr_client: AiEdrClient | None = No
         except ValueError as e:
             raise HTTPException(status_code=422, detail=f"invalid 'since': {e}") from e
 
+        if not routine:
+            filtered = [event for event in filtered if not is_routine(event)]
         recent = filtered[-limit:]
         recent.reverse()  # ts降順(新しいものが先頭)
         return [{**event, "correlated": id(event) in correlated_ids} for event in recent]

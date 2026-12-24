@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -51,6 +52,24 @@ class GetEventsTest(ApiTestBase):
             ["action_executed", "test_notify", "snapshot_taken"],
         )
         self.assertEqual([e["source"] for e in events], ["ai-edr", "loki-protection", "ai-edr"])
+
+    def test_routine_records_can_be_hidden_but_exposed_ports_stay(self):
+        self.ai_edr_log.write_text(AI_EDR_LINES)
+
+        def port(second, details):
+            return json.dumps({"timestamp": f"2026-08-04T01:00:{second}+09:00", "event_type": "new_listen_port",
+                               "severity": "low", "details": details}) + "\n"
+
+        self.loki_protection_log.write_text(
+            port(10, {"port": 1, "bind_addrs": ["127.0.0.1", "::1"]})
+            + port(11, {"port": 2, "bind_addrs": ["127.0.0.1", "0.0.0.0"]})
+            + port(12, {"port": 3})
+        )
+        client = self._client()
+        hidden = client.get("/events", params={"routine": "false"}, headers=AUTH_HEADERS).json()
+        self.assertEqual([e["raw"].get("details", {}).get("port") for e in hidden], [3, 2, None])
+        self.assertEqual(hidden[-1]["event_type"], "action_executed")
+        self.assertEqual(len(client.get("/events", headers=AUTH_HEADERS).json()), 5)
 
     def test_missing_log_files_return_empty_list(self):
         response = self._client().get("/events", headers=AUTH_HEADERS)

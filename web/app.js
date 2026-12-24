@@ -84,6 +84,7 @@ function currentFilters() {
     source: source || undefined,
     severity: severity || undefined,
     q: q || undefined,
+    routine: document.getElementById("filter-routine").checked,
   };
 }
 

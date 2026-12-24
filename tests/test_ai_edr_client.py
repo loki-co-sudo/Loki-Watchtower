@@ -41,6 +41,15 @@ class AiEdrClientTest(unittest.TestCase):
         client = AiEdrClient("http://127.0.0.1:8766", None)
         self.assertFalse(client.available)
 
+    def test_token_is_reloaded_after_ai_edr_restarts(self):
+        def handler(request):
+            ok = request.headers["Authorization"] == "Bearer new"
+            return httpx.Response(200 if ok else 401, json=[])
+
+        client = AiEdrClient("http://127.0.0.1:8766", "old", token_loader=lambda: "new",
+                             http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+        self.assertEqual(client.get_pending(), [])
+
     def test_get_pending_returns_json_and_sends_bearer_token(self):
         seen = {}
 

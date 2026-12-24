@@ -1,7 +1,9 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
+from loki_watchtower import sources
 from loki_watchtower.sources import (
     filter_events,
     group_by_time_window,
@@ -211,6 +213,19 @@ class GroupByTimeWindowTest(unittest.TestCase):
         e1 = parse_ai_edr_line('{"ts": "2026-08-03T16:00:00+00:00", "event": "a"}')
         e2 = parse_ai_edr_line('{"ts": "2026-08-03T16:00:01+00:00", "event": "b"}')
         self.assertFalse(is_cross_source_group([e1, e2]))
+
+
+class AiEdrSeverityTest(unittest.TestCase):
+    def test_records_a_person_should_see_get_a_severity(self):
+        def severity(**record):
+            return sources.parse_ai_edr_line(json.dumps({"ts": "2026-12-25T00:00:00+00:00", **record}))["severity"]
+
+        self.assertIsNone(severity(event="snapshot_taken"))
+        self.assertEqual(severity(event="llm_unavailable"), "warning")
+        self.assertEqual(severity(event="pending_approval"), "critical")
+        self.assertEqual(severity(event="huginn_judgment", verdict="malicious"), "critical")
+        self.assertEqual(severity(event="huginn_judgment", verdict="benign"), "info")
+        self.assertEqual(severity(event="huginn_judgment"), "warning")
 
 
 if __name__ == "__main__":

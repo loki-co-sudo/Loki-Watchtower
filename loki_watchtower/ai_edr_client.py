@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Callable
 
 import httpx
 
@@ -42,21 +43,34 @@ class AiEdrClient:
         token: str | None,
         *,
         http_client: httpx.Client | None = None,
+        token_loader: Callable[[], str | None] | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._token = token
+        self._token_loader = token_loader
         self._http_client = http_client or httpx.Client(timeout=3.0)
 
     @property
     def available(self) -> bool:
         """トークンが見つかっているか(=ai-edr連携機能を提供できるか)。"""
+        if self._token is None and self._token_loader is not None:
+            self._token = self._token_loader()
         return self._token is not None
 
-    def _get(self, path: str) -> list[dict]:
-        response = self._http_client.get(
+    def _request(self, path: str) -> httpx.Response:
+        return self._http_client.get(
             f"{self._base_url}{path}",
             headers={"Authorization": f"Bearer {self._token}"},
         )
+
+    def _get(self, path: str) -> list[dict]:
+        response = self._request(path)
+        if response.status_code == 401 and self._token_loader is not None:
+            # ai-edrは起動のたびにトークンを作り直す。Watchtowerを開いたままでも復帰できるよう読み直す。
+            fresh = self._token_loader()
+            if fresh is not None and fresh != self._token:
+                self._token = fresh
+                response = self._request(path)
         response.raise_for_status()
         return response.json()
 

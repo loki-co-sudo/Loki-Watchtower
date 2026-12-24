@@ -26,6 +26,42 @@ class Event(TypedDict):
     raw: dict
 
 
+# ai-edrの記録には重要度が無いため、人が見るべきものにだけWatchtower側で付ける。
+_AI_EDR_SEVERITY = {
+    "pending_approval": "critical",
+    "action_executed": "warning",
+    "circuit_breaker_tripped": "critical",
+    "sensor_unreachable": "warning",
+    "llm_unavailable": "warning",
+    "llm_output_invalid": "warning",
+}
+_HUGINN_SEVERITY = {
+    "malicious": "critical", "suspicious": "critical", "needs_investigation": "warning", "benign": "info",
+}
+
+
+def _ai_edr_severity(record: dict) -> str | None:
+    if record["event"] == "huginn_judgment":
+        return _HUGINN_SEVERITY.get(record.get("verdict"), "warning")
+    return _AI_EDR_SEVERITY.get(record["event"])
+
+
+def is_routine(event: Event) -> bool:
+    """正常時に絶え間なく出る記録か。既定の表示から外し、大事なイベントが流れないようにする。"""
+    raw = event["raw"]
+    kind = event["event_type"]
+    if event["source"] == "ai-edr":
+        return kind in ("snapshot_taken", "huginn_batch")
+    if kind == "root_process_spawn":
+        return event["severity"] == "info"
+    if kind == "new_listen_port":
+        # 外部から届かない待ち受けだけ。待ち受け先が分からないものは残す。
+        details = raw.get("details")
+        binds = details.get("bind_addrs") if isinstance(details, dict) else None
+        return bool(binds) and all(str(b).startswith("127.") or b == "::1" for b in binds)
+    return False
+
+
 def parse_ai_edr_line(line: str) -> Event | None:
     """ai-edrの監査ログ(JSON Lines)1行をEventへ正規化する。
     パース失敗・必須キー欠如の行はNoneを返す(呼び出し側で静かにスキップする想定。
@@ -42,7 +78,7 @@ def parse_ai_edr_line(line: str) -> Event | None:
     event_type = record.get("event")
     if not ts or not event_type:
         return None
-    return Event(ts=ts, source="ai-edr", event_type=event_type, severity=None, raw=record)
+    return Event(ts=ts, source="ai-edr", event_type=event_type, severity=_ai_edr_severity(record), raw=record)
 
 
 def parse_loki_protection_line(line: str) -> Event | None:

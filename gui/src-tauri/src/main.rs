@@ -28,7 +28,7 @@ struct ApiResponse {
 }
 
 /// loki_watchtower/config.py の Config.port の既定値と一致させる。
-const PORT: u16 = 8767;
+const PORT: u16 = 8768;
 
 struct SidecarState(Mutex<Option<CommandChild>>);
 
@@ -78,6 +78,7 @@ async fn get_events(
     severity: Option<String>,
     since: Option<String>,
     q: Option<String>,
+    routine: Option<bool>,
 ) -> Result<ApiResponse, String> {
     let mut query: Vec<(&str, String)> = vec![];
     if let Some(v) = limit {
@@ -94,6 +95,9 @@ async fn get_events(
     }
     if let Some(v) = q {
         query.push(("q", v));
+    }
+    if let Some(v) = routine {
+        query.push(("routine", v.to_string()));
     }
     call_json("/events", &query).await
 }
